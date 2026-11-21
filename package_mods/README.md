@@ -1,0 +1,109 @@
+# Mod Package — `package_mods/`
+
+Các mod **sửa trực tiếp gói game `.xapk`** rồi ký lại, chỉ dùng qua **CLI**. Cài bằng **SAI (Split APKs Installer)** hoặc XAPK Installer, không cần quyền `Android/data`, Shizuku hay Root.
+
+| Mod | Sửa gì | Hướng dẫn |
+| :--- | :--- | :--- |
+| `speed_change/` | Asset: tốc độ chạy chữ hội thoại (`TalkWindow`) | [speed_change/README.md](speed_change/README.md) |
+| `font_patch/` | Asset: font tiếng Việt/Latin (+ tuỳ chọn gộp tốc độ chữ) | [font_patch/README.md](font_patch/README.md) |
+| `judge_change/` | Code: cửa sổ judgement trong `libil2cpp.so` *(thử nghiệm)* | [judge_change/README.md](judge_change/README.md) |
+
+> Mod Asset (font bundle, story) nằm ở [`asset_mods/`](../asset_mods/) và có GUI (`uv run app.py`).
+
+---
+
+## Yêu cầu
+
+1. Đã cài `uv` (xem [README gốc](../README.md)).
+2. **Java (JRE/JDK 8+)** để ký APK bằng `uber-apk-signer`. Chưa có thì chạy rồi mở lại PowerShell:
+   ```powershell
+   winget install EclipseAdoptium.Temurin.21.JRE
+   ```
+3. Khoảng 1 GB trống (XAPK ~480 MB + thư mục tạm, tự xóa sau khi xong).
+
+## Cách chạy chung
+
+Mọi mod dùng cùng một bộ tùy chọn nguồn/đầu ra/ký:
+
+| Tham số | Công dụng |
+| :--- | :--- |
+| `--region jp\|en` | Server game (mặc định `jp`) |
+| `--input FILE.xapk` | Dùng file `.xapk` có sẵn thay vì tự tải |
+| `--output`, `-o FILE.xapk` | Đường dẫn file xuất ra |
+| `--refresh` | Tải lại XAPK mới nhất (dùng khi game vừa cập nhật) |
+| `--keep-work` | Giữ thư mục tạm `work/` để kiểm tra |
+| `--keystore`, `--ks-alias`, `--ks-pass`, `--ks-key-pass` | Ký bằng keystore riêng thay cho debug keystore |
+
+- Mặc định tool **tự tải XAPK mới nhất từ APKPure** và lưu ở `package_mods/cache/` (dùng chung cho mọi mod), kèm `uber-apk-signer` ở `package_mods/tools/`. Hai thư mục này không nằm trong git.
+- Mỗi mod ghi kết quả vào `package_mods/<mod>/output/<package>_v<phiên bản game>_<mod>_signed.xapk`. Tên file có **phiên bản game** (đọc từ `manifest.json`) để biết bản mod ứng với bản game nào. Luôn dùng bản XAPK đúng với bản game đang chạy trên server.
+- Mọi mod ký bằng cùng một debug keystore (`~/.android/debug.keystore`), nên các bản mod của cùng một máy tính cài đè lên nhau được.
+
+## Cài lên Android
+
+1. Chép file `.xapk` sang điện thoại, cài bằng **SAI** → **Install APKs** → chọn file.
+2. **Lần đầu** chuyển từ bản gốc (CH Play / QooApp) sang bản mod: khác chữ ký nên phải **gỡ game gốc trước** (nhớ liên kết tài khoản / lưu Transfer ID!), trừ khi máy có Root + LSPosed + Core Patch.
+3. **Từ lần thứ 2**: cài đè trực tiếp, không mất dữ liệu.
+
+---
+
+## Cách hoạt động
+
+```text
+package_mods/
+├── pkgcore/            # lõi dùng chung (không có CLI)
+│   ├── xapk.py         #   tải/cache XAPK, giải nén, zipalign + ký, đóng gói, tùy chọn CLI chung
+│   ├── zipio.py        #   ghi đè entry trong APK (tại chỗ nếu được, hoặc dựng lại)
+│   └── binpatch.py     #   patch khai báo theo "chữ ký" cho thư viện native
+├── speed_change/       # mod: tốc độ chữ
+├── font_patch/         # mod: font
+└── judge_change/       # mod: judgement
+```
+
+Một mod chỉ cần khai báo **sửa gì** dưới dạng một *patcher*: hàm nhận thư mục chứa các split APK đã giải nén và sửa tại chỗ. Phần còn lại do `pkgcore.xapk.build_modded_xapk` làm:
+
+```text
+[1/5] kiểm tra Java + uber-apk-signer   [4/5] zipalign + ký mọi split bằng cùng một key
+[2/5] lấy XAPK nguồn (tải / --input)    [5/5] đóng gói lại thành .xapk
+[3/5] giải nén + chạy các patcher
+```
+
+Vì mọi patcher chạy trên cùng thư mục đã giải nén, **nhiều mod gộp được vào một file `.xapk`** (ví dụ `font_patch --speed-ms 35` chạy patcher của font rồi patcher của tốc độ chữ).
+
+### Viết một mod package mới
+
+**Sửa asset trong một split APK** (ví dụ đổi một file trong `UnityDataAssetPack.apk`):
+
+```python
+from pkgcore import xapk, zipio
+
+def patcher(extract_dir):
+    apk = extract_dir / "UnityDataAssetPack.apk"
+    zipio.replace_entries(apk, {"assets/bin/Data/<tên>": new_bytes})
+```
+
+**Patch mã máy trong thư viện native** — khai báo bằng *chữ ký* (byte cần tìm) và *thay thế* (cùng độ dài). Chữ ký phải khớp **đúng 1 chỗ**, nếu không tool từ chối build thay vì đoán mò:
+
+```python
+from pkgcore import binpatch, xapk
+from pkgcore.binpatch import BinaryPatch, arm64
+
+patch = BinaryPatch(
+    name="my-patch",
+    signature=arm64(0xAD410660, 0x52911128),     # các lệnh ARM64 cần tìm
+    replacement=arm64(0xAD410660, 0x52800028),   # thay bằng
+)
+
+def patcher(extract_dir):
+    binpatch.patch_split_apks(extract_dir, "lib/arm64-v8a/libil2cpp.so", patch)
+```
+
+Sau đó ghép lại:
+
+```python
+toolchain = xapk.prepare_toolchain()
+source = xapk.resolve_source(args)             # --input hoặc tự tải theo --region
+xapk.build_modded_xapk(source, output, [patcher], work_dir=WORK_DIR,
+                       toolchain=toolchain, sign=xapk.sign_options_from_args(args))
+```
+
+`xapk.add_common_args(parser, "...")` thêm sẵn các tùy chọn chung ở bảng trên. Xem `judge_change/judge_change.py` (mod nhỏ nhất) làm mẫu.

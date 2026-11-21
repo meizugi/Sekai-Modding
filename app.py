@@ -1,8 +1,9 @@
 """
 app.py
 ------
-Simple flat dark sharp-cornered desktop UI for everyday users (Mod Story & Mod Font).
-Power users who want advanced flags should use the CLI scripts directly.
+Simple flat dark sharp-cornered desktop UI for everyday users. It covers the *asset mods*
+(asset_mods/: Mod Story & Mod Font bundle). Mods that patch the game package itself
+(package_mods/: speed, judgement, XAPK font) and advanced flags are CLI only.
 
 Run:
     uv run app.py
@@ -22,8 +23,9 @@ from tkinter import filedialog, messagebox, ttk
 from typing import Callable, List, Optional, Tuple
 
 ROOT_DIR = Path(__file__).resolve().parent
-FONT_DIR = ROOT_DIR / "font"
-STORY_DIR = ROOT_DIR / "story"
+ASSET_DIR = ROOT_DIR / "asset_mods"
+FONT_DIR = ASSET_DIR / "font"
+STORY_DIR = ASSET_DIR / "story"
 sys.path.insert(0, str(STORY_DIR))
 
 import story_mod  # noqa: E402
@@ -900,7 +902,7 @@ class SekaiModdingApp:
         tk.Label(
             d_in,
             text=(
-                "Sau khi chạy xong, chép đè file `4ad9182d51b21d790af3f73d72ddc193` trong thư mục font/output/47a2/ vào:\n"
+                "Sau khi chạy xong, chép đè file `4ad9182d51b21d790af3f73d72ddc193` trong thư mục asset_mods/font/output/47a2/ vào:\n"
                 "  • Bản JP:  Android/data/com.sega.pjsekai/files/data/47a2/\n"
                 "  • Bản EN:  Android/data/com.sega.ColorfulStage.en/files/data/47a2/"
             ),

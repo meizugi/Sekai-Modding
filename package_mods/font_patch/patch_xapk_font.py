@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """Patch merged DB/EB fonts directly into a Project Sekai XAPK (JP / EN).
 
-Unlike `build_font_bundle.py` (which outputs an encrypted `font/common` bundle
-to copy into Android/data/.../47a2/), this script patches the built-in font
-assets directly inside `UnityDataAssetPack.apk` and outputs a zipaligned,
-signed `.xapk` ready to install via SAI — no Shizuku / Root / Android/data
+Unlike `asset_mods/font/build_font_bundle.py` (an *asset mod*: it outputs an encrypted
+`font/common` bundle to copy into Android/data/.../47a2/), this *package mod* patches
+the built-in font assets directly inside `UnityDataAssetPack.apk` and outputs a
+zipaligned, signed `.xapk` ready to install via SAI — no Shizuku / Root / Android/data
 access required on Android 11+.
 
 What it patches inside UnityDataAssetPack.apk (discovered dynamically via
@@ -33,8 +33,6 @@ from __future__ import annotations
 import argparse
 import io
 import logging
-import os
-import shutil
 import sys
 import time
 import warnings
@@ -45,24 +43,21 @@ from typing import Dict, List, Optional, Sequence, Tuple
 import UnityPy
 from UnityPy.enums import ClassIDType
 
-# Ensure UTF-8 output on Windows consoles
-if hasattr(sys.stdout, "reconfigure"):
-    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
-if hasattr(sys.stderr, "reconfigure"):
-    sys.stderr.reconfigure(encoding="utf-8", errors="replace")
+THIS_DIR = Path(__file__).resolve().parent             # package_mods/font_patch
+PACKAGE_MODS_DIR = THIS_DIR.parent                     # package_mods/
+ROOT_DIR = PACKAGE_MODS_DIR.parent
+ASSET_FONT_DIR = ROOT_DIR / "asset_mods" / "font"      # merge_fonts / build_font_bundle live here
+MERGED_FONT_DIR = ASSET_FONT_DIR / "output"            # where merge_fonts.py writes the merged OTFs
+OUTPUT_DIR = THIS_DIR / "output"
+WORK_DIR = THIS_DIR / "work"
 
-FONT_DIR = Path(__file__).resolve().parent
-ROOT_DIR = FONT_DIR.parent
-SPEED_DIR = ROOT_DIR / "speed_change"
-OUTPUT_DIR = FONT_DIR / "output"
-WORK_DIR = FONT_DIR / "work"
-
-# Import shared helpers from build_font_bundle.py & speed_change.py
-sys.path.insert(0, str(FONT_DIR))
-sys.path.insert(0, str(SPEED_DIR))
+# Shared engine + the font-building code of the asset mod + the speed mod (for --speed-ms)
+sys.path.insert(0, str(PACKAGE_MODS_DIR))
+sys.path.insert(0, str(ASSET_FONT_DIR))
 
 import build_font_bundle as bfb  # noqa: E402
-import speed_change as sc  # noqa: E402
+from pkgcore import xapk, zipio  # noqa: E402
+from speed_change import speed_change as speed_mod  # noqa: E402
 
 warnings.filterwarnings("ignore", message="No valid Unity version found.*")
 logging.basicConfig(level=logging.INFO, format="%(levelname)s: %(message)s")
@@ -70,7 +65,7 @@ logger = logging.getLogger(__name__)
 
 
 def load_tmp_fontasset_typetree(common_bak_path: Path):
-    """Extract the Unity 2022.3 TMP_FontAsset TypeTreeNode from font/assets/common.bak."""
+    """Extract the Unity 2022.3 TMP_FontAsset TypeTreeNode from asset_mods/font/assets/common.bak."""
     UnityPy.config.FALLBACK_UNITY_VERSION = bfb.UNITY_VERSION
     raw = bfb.decrypt_bundle(str(common_bak_path))
     env = UnityPy.load(io.BytesIO(raw))
@@ -379,7 +374,7 @@ def patch_fonts_in_xapk(
             replacements.update(mat_replacements)
 
     logger.info(f"  Rebuilding {data_apk.name} ({len(replacements)} modified Unity assets)...")
-    sc.patch_apk_rebuild(data_apk, replacements)
+    zipio.patch_apk_rebuild(data_apk, replacements)
     return data_apk
 
 
@@ -392,48 +387,24 @@ def parse_args() -> argparse.Namespace:
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog=(
             "Ví dụ:\n"
-            "  # Sau khi đã gộp font bằng font/merge_fonts.py:\n"
-            "  uv run font/patch_xapk_font.py\n"
-            "  uv run font/patch_xapk_font.py --region en\n"
+            "  # Sau khi đã gộp font bằng asset_mods/font/merge_fonts.py:\n"
+            "  uv run package_mods/font_patch/patch_xapk_font.py\n"
+            "  uv run package_mods/font_patch/patch_xapk_font.py --region en\n"
             "  # Kết hợp mod font + đổi tốc độ chữ 35ms vào chung 1 file XAPK:\n"
-            "  uv run font/patch_xapk_font.py --speed-ms 35\n"
+            "  uv run package_mods/font_patch/patch_xapk_font.py --speed-ms 35\n"
         ),
     )
     parser.add_argument(
         "--db",
         type=Path,
-        default=OUTPUT_DIR / "FOT-RodinNTLGPro-DB-OnDemand.otf",
-        help="File font DB đã gộp (mặc định: font/output/FOT-RodinNTLGPro-DB-OnDemand.otf).",
+        default=MERGED_FONT_DIR / "FOT-RodinNTLGPro-DB-OnDemand.otf",
+        help="File font DB đã gộp (mặc định: asset_mods/font/output/FOT-RodinNTLGPro-DB-OnDemand.otf).",
     )
     parser.add_argument(
         "--eb",
         type=Path,
-        default=OUTPUT_DIR / "FOT-RodinNTLGPro-EB-OnDemand.otf",
-        help="File font EB đã gộp (mặc định: font/output/FOT-RodinNTLGPro-EB-OnDemand.otf).",
-    )
-    parser.add_argument(
-        "--region",
-        choices=list(sc.REGIONS.keys()),
-        default="jp",
-        help="Server game: jp (mặc định) hoặc en.",
-    )
-    parser.add_argument(
-        "--input",
-        type=Path,
-        default=None,
-        help="Đường dẫn file .xapk có sẵn trên máy (bỏ qua bước tải từ APKPure).",
-    )
-    parser.add_argument(
-        "--output",
-        "-o",
-        type=Path,
-        default=None,
-        help="Đường dẫn file .xapk đầu ra (mặc định: font/output/<pkg>_font_signed.xapk).",
-    )
-    parser.add_argument(
-        "--refresh",
-        action="store_true",
-        help="Buộc tải lại XAPK bản mới nhất từ APKPure.",
+        default=MERGED_FONT_DIR / "FOT-RodinNTLGPro-EB-OnDemand.otf",
+        help="File font EB đã gộp (mặc định: asset_mods/font/output/FOT-RodinNTLGPro-EB-OnDemand.otf).",
     )
     parser.add_argument(
         "--charset",
@@ -484,18 +455,10 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--original",
         type=Path,
-        default=FONT_DIR / "assets" / "common.bak",
-        help="File common.bak dùng để lấy TypeTree TMP_FontAsset (mặc định: font/assets/common.bak).",
+        default=ASSET_FONT_DIR / "assets" / "common.bak",
+        help="File common.bak dùng để lấy TypeTree TMP_FontAsset (mặc định: asset_mods/font/assets/common.bak).",
     )
-    parser.add_argument(
-        "--keep-work",
-        action="store_true",
-        help="Giữ lại thư mục tạm font/work/ sau khi đóng gói.",
-    )
-    parser.add_argument("--keystore", default=None, help="Đường dẫn keystore riêng (tùy chọn).")
-    parser.add_argument("--ks-alias", default=None, help="Alias của keystore riêng.")
-    parser.add_argument("--ks-pass", default=None, help="Mật khẩu keystore riêng.")
-    parser.add_argument("--ks-key-pass", default=None, help="Mật khẩu key riêng.")
+    xapk.add_common_args(parser, "package_mods/font_patch/output/<pkg>_v<ver>_font[_<ms>ms]_signed.xapk")
     return parser.parse_args()
 
 
@@ -506,7 +469,7 @@ def main() -> None:
         if not p.is_file():
             sys.exit(
                 f"[LỖI] Không tìm thấy {label}: {p}\n"
-                "Hãy chạy `font/merge_fonts.py` trước hoặc truyền --db / --eb."
+                "Hãy chạy `asset_mods/font/merge_fonts.py` trước hoặc truyền --db / --eb."
             )
 
     if args.speed_ms is not None and args.speed_ms < 0:
@@ -515,8 +478,7 @@ def main() -> None:
         sys.exit("[LỖI] --auto-delay không được âm.")
 
     t_start = time.time()
-    java_path = sc.check_java()
-    signer_jar = sc.ensure_uber_signer()
+    toolchain = xapk.prepare_toolchain()
     msdf_bin = bfb.ensure_msdf_atlas_gen(args.msdf_bin)
 
     # Resolve charset for SDF_Base + Builtin extra glyphs
@@ -527,37 +489,14 @@ def main() -> None:
         base_codepoints = sorted(set(ord(ch) for ch in bfb.EXTRA_DEFAULT_CHARS if ord(ch) >= 0x20))
         logger.info(f"Dùng bảng ký tự mặc định (ASCII + 134 chữ tiếng Việt): {len(base_codepoints)} ký tự")
 
-    # Obtain XAPK (shares cache with speed_change/cache/)
-    if args.input:
-        xapk_src = args.input.resolve()
-        if not xapk_src.is_file():
-            sys.exit(f"[LỖI] Không tìm thấy file input: {xapk_src}")
-        print(f"[2/5] Sử dụng XAPK chỉ định: {xapk_src}")
-        pkg_name = xapk_src.stem
-    else:
-        xapk_src = sc.download_xapk(args.region, force_refresh=args.refresh)
-        pkg_name = sc.REGIONS[args.region]["package"]
+    source = xapk.resolve_source(args)
 
     suffix = "font"
     if args.speed_ms is not None:
-        suffix += f"_{sc.format_speed_tag(args.speed_ms)}ms"
-    output_xapk = (
-        args.output.resolve()
-        if args.output
-        else OUTPUT_DIR / f"{pkg_name}_{suffix}_signed.xapk"
-    )
+        suffix += f"_{speed_mod.format_speed_tag(args.speed_ms)}ms"
+    output = args.output.resolve() if args.output else OUTPUT_DIR / f"{source.tag}_{suffix}_signed.xapk"
 
-    if WORK_DIR.exists():
-        shutil.rmtree(WORK_DIR)
-    extract_dir = WORK_DIR / "extracted"
-    signed_dir = WORK_DIR / "signed"
-    extract_dir.mkdir(parents=True, exist_ok=True)
-
-    try:
-        print("[3/5] Đang giải nén & patch Font trực tiếp vào XAPK...")
-        with zipfile.ZipFile(xapk_src, "r") as zf:
-            zf.extractall(extract_dir)
-
+    def font_patcher(extract_dir: Path) -> None:
         patch_fonts_in_xapk(
             extract_dir=extract_dir,
             db_font=args.db.resolve(),
@@ -571,55 +510,31 @@ def main() -> None:
             patch_sdf_base=not args.no_sdf_base,
         )
 
-        # Optional combined speed change patch
-        if args.speed_ms is not None:
-            print(f"[3b/5] Kết hợp patch TalkWindow.wordInterval -> {sc.format_speed_tag(args.speed_ms)}ms...")
-            tw_script_pid = sc.find_talk_window_script_pid(extract_dir)
-            speed_sec = args.speed_ms / 1000.0
-            total_tw = 0
-            for apk_file in sorted(extract_dir.glob("*.apk")):
-                total_tw += sc.patch_single_apk(
-                    apk_file,
-                    speed_sec,
-                    args.auto_delay,
-                    talk_window_script_pid=tw_script_pid,
-                )
-            print(f"       Tổng cộng đã patch {total_tw} prefab TalkWindow.")
-
-        signed_map = sc.sign_apks(
-            java_path=java_path,
-            signer_jar=signer_jar,
-            apks_dir=extract_dir,
-            signed_dir=signed_dir,
-            keystore=args.keystore,
-            ks_alias=args.ks_alias,
-            ks_pass=args.ks_pass,
-            ks_key_pass=args.ks_key_pass,
-        )
-
-        sc.build_signed_xapk(extract_dir, signed_map, output_xapk)
-    finally:
-        if not args.keep_work and WORK_DIR.exists():
-            shutil.rmtree(WORK_DIR, ignore_errors=True)
-
-    elapsed = time.time() - t_start
-    size_mb = output_xapk.stat().st_size / (1024 * 1024)
-    print("\n" + "=" * 60)
-    print("HOÀN TẤT MOD FONT XAPK!")
-    print(f"  DB Font   : {args.db}")
-    print(f"  EB Font   : {args.eb}")
+    patchers = [font_patcher]
     if args.speed_ms is not None:
-        print(f"  Speed Mod : {sc.format_speed_tag(args.speed_ms)}ms/ký tự")
-    print(f"  File XAPK : {output_xapk}")
-    print(f"  Dung lượng: {size_mb:.1f} MB | Thời gian xử lý: {elapsed:.1f}s")
-    print("=" * 60)
-    print(
-        "\nCách cài trên Android:\n"
-        "  - Cài file .xapk trên bằng SAI (Split APKs Installer) hoặc XAPK Installer.\n"
-        "  - Không cần truy cập Android/data hay Shizuku/Root để mod font!\n"
-        "  - Lần đầu chuyển từ bản gốc (CH Play/QooApp): cần gỡ bản gốc trước (nhớ liên kết\n"
-        "    tài khoản trước khi gỡ!), trừ khi máy có Root + Core Patch.\n"
-        "  - Dùng chung debug keystore với speed_change.py nên cài đè qua lại thoải mái!"
+        # Optional combined speed change patch (same patcher as package_mods/speed_change)
+        patchers.append(speed_mod.make_patcher(args.speed_ms, args.auto_delay))
+
+    xapk.build_modded_xapk(
+        source,
+        output,
+        patchers,
+        work_dir=WORK_DIR,
+        toolchain=toolchain,
+        sign=xapk.sign_options_from_args(args),
+        keep_work=args.keep_work,
+        patch_label="patch Font trực tiếp" + (" + tốc độ chạy chữ" if args.speed_ms is not None else ""),
+    )
+
+    lines = [f"DB Font   : {args.db}", f"EB Font   : {args.eb}"]
+    if args.speed_ms is not None:
+        lines.append(f"Speed Mod : {speed_mod.format_speed_tag(args.speed_ms)}ms/ký tự")
+    xapk.print_result(
+        "HOÀN TẤT MOD FONT XAPK!",
+        output,
+        t_start,
+        lines,
+        hint=xapk.INSTALL_HINT + "\n  - Không cần truy cập Android/data hay Shizuku/Root để mod font!",
     )
 
 

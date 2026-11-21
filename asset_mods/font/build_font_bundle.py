@@ -6,15 +6,15 @@ merged .otf/.ttf fonts (DB + EB) WITHOUT Unity Editor, using `msdf-atlas-gen`
 and `UnityPy` (Unity 2022.3.62f2).
 
 What it does:
-  1. Decrypts `font/assets/common.bak`
+  1. Decrypts `asset_mods/font/assets/common.bak`
   2. Generates 4096x2048 Alpha8 SDF atlases & glyph metrics via `msdf-atlas-gen`
      (auto-downloads official Windows binary on first run if not found)
   3. Patches both `TMP_FontAsset` MonoBehaviours, both `Texture2D` atlases,
      and all 3 `Material`s (DB, EB, EB-Gacha) inside the bundle
-  4. Packs with LZ4, re-encrypts the 128-byte header, and writes `font/output/common`
+  4. Packs with LZ4, re-encrypts the 128-byte header, and writes `asset_mods/font/output/common`
 
 Usage (with uv):
-  uv run font/build_font_bundle.py
+  uv run asset_mods/font/build_font_bundle.py
 """
 
 import argparse
@@ -514,27 +514,27 @@ def main():
     parser.add_argument(
         "--db",
         default=os.path.join(output_dir, "FOT-RodinNTLGPro-DB-OnDemand.otf"),
-        help="Path to merged DB font (default: font/output/FOT-RodinNTLGPro-DB-OnDemand.otf)",
+        help="Path to merged DB font (default: asset_mods/font/output/FOT-RodinNTLGPro-DB-OnDemand.otf)",
     )
     parser.add_argument(
         "--eb",
         default=os.path.join(output_dir, "FOT-RodinNTLGPro-EB-OnDemand.otf"),
-        help="Path to merged EB font (default: font/output/FOT-RodinNTLGPro-EB-OnDemand.otf)",
+        help="Path to merged EB font (default: asset_mods/font/output/FOT-RodinNTLGPro-EB-OnDemand.otf)",
     )
     parser.add_argument(
         "--original",
         default=os.path.join(assets_dir, "common.bak"),
-        help="Path to original encrypted common.bak bundle (default: font/assets/common.bak)",
+        help="Path to original encrypted common.bak bundle (default: asset_mods/font/assets/common.bak)",
     )
     parser.add_argument(
         "--output", "-o",
         default=os.path.join(output_dir, "common"),
-        help="Output encrypted bundle path (default: font/output/common)",
+        help="Output encrypted bundle path (default: asset_mods/font/output/common)",
     )
     parser.add_argument(
         "--charset",
         default=None,
-        help="Optional UTF-8 text file of characters (default: font/assets/characters.txt if present, else common.bak + ASCII & Vietnamese)",
+        help="Optional UTF-8 text file of characters (default: asset_mods/font/assets/characters.txt if present, else common.bak + ASCII & Vietnamese)",
     )
     parser.add_argument("--msdf-bin", default=None, help="Optional path to msdf-atlas-gen executable")
     parser.add_argument("--point-size", type=int, default=42, help="Sampling point size (default: 42)")

@@ -19,19 +19,27 @@ __pycache__/
 *.otc
 
 # Raw game bundle data / output files & downloaded tools
-font/common
-font/font_replacement
-font/4ad9182d51b21d790af3f73d72ddc193
-font/tools/
-font/work/
-font/output/
-story/cache/
-story/work/
-story/output/
-speed_change/cache/
-speed_change/work/
-speed_change/output/
-speed_change/tools/
+# Asset mods
+asset_mods/font/common
+asset_mods/font/font_replacement
+asset_mods/font/4ad9182d51b21d790af3f73d72ddc193
+asset_mods/font/tools/
+asset_mods/font/work/
+asset_mods/font/output/
+asset_mods/story/cache/
+asset_mods/story/work/
+asset_mods/story/output/
+
+# Package mods (shared XAPK cache + signer jar, per-mod work/output)
+package_mods/cache/
+package_mods/tools/
+package_mods/*/work/
+package_mods/*/output/
+
+# Personal research notes / session handoff (not part of the repo)
+findings/
+handoff.md
+
 temp/
 *.exe
 *.apk

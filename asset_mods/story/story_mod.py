@@ -12,18 +12,18 @@ Workflow:
      FullScreenText / SimpleSelectable) into a clean, editable `.txt` file
   4. Translator edits text in the `.txt` file
   5. Patch translated `.txt` file(s) back into the bundle, pack LZ4, re-encrypt,
-     and output to `story/output/<region>/<cacheDir>/<cacheFile>` with Android
+     and output to `asset_mods/story/output/<region>/<cacheDir>/<cacheFile>` with Android
      installation instructions.
 
 Usage:
   Interactive menu:
-    uv run story/story_mod.py
+    uv run asset_mods/story/story_mod.py
 
   CLI shortcuts:
-    uv run story/story_mod.py list [--region jp|en] [--type main|event] [--search KEYWORD]
-    uv run story/story_mod.py extract [--region jp|en] --main leo --chapter 1
-    uv run story/story_mod.py extract [--region jp|en] --event 210 --chapter 1
-    uv run story/story_mod.py patch <file.txt or folder>
+    uv run asset_mods/story/story_mod.py list [--region jp|en] [--type main|event] [--search KEYWORD]
+    uv run asset_mods/story/story_mod.py extract [--region jp|en] --main leo --chapter 1
+    uv run asset_mods/story/story_mod.py extract [--region jp|en] --event 210 --chapter 1
+    uv run asset_mods/story/story_mod.py patch <file.txt or folder>
 """
 
 import argparse
@@ -915,7 +915,7 @@ def build_arg_parser() -> argparse.ArgumentParser:
     # patch
     p_pat = sub.add_parser("patch", help="Patch 1 file .txt hoặc cả thư mục .txt đã dịch -> bundle mã hóa")
     p_pat.add_argument("target", help="Đường dẫn file .txt hoặc thư mục chứa các file .txt của cùng 1 story")
-    p_pat.add_argument("--output", "-o", default=None, help="Đường dẫn file xuất tùy chỉnh (mặc định: story/output/<region>/<dir>/<file>)")
+    p_pat.add_argument("--output", "-o", default=None, help="Đường dẫn file xuất tùy chỉnh (mặc định: asset_mods/story/output/<region>/<dir>/<file>)")
 
     # refresh
     p_ref = sub.add_parser("refresh", help="Cập nhật metadata (versions, unitStories, eventStories, events)")
