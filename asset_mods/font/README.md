@@ -2,7 +2,7 @@
 
 Hướng dẫn gộp font tiếng Việt / tiếng Anh và đóng gói file font bundle (`font/common`) cho Project Sekai (hoạt động trên cả bản **JP** và **EN**). Đây là một **mod asset**: kết quả là một file bundle chép vào `Android/data`.
 
-> Không muốn đụng `Android/data` (Android 11+, không có Shizuku/Root)? Dùng **mod package** [package_mods/font_patch](../../package_mods/font_patch/README.md): patch font thẳng vào file `.xapk`. Cả hai cách dùng chung **Bước 1–2** bên dưới.
+> Không truy cập được `Android/data`? Dùng **mod package** [package_mods/font_patch](../../package_mods/font_patch/README.md): patch font thẳng vào file `.xapk`. Cả hai cách dùng chung **Bước 1–2** bên dưới.
 
 > **Lưu ý:** Nếu chỉ cần mod nhanh, bạn có thể chạy giao diện đơn giản bằng `uv run app.py` → tab **MOD FONT**.
 
@@ -13,8 +13,8 @@ Hướng dẫn gộp font tiếng Việt / tiếng Anh và đóng gói file font
 - `assets/` — File gốc của game (`FOT-RodinNTLG Pro DB/EB.otf`, `common.bak`, `characters.txt`)
 - `merge_fonts.py` — Script gộp glyph Latin/tiếng Việt vào font gốc
 - `build_font_bundle.py` — Tạo SDF atlas và đóng gói + mã hóa bundle `font/common` chép vào `Android/data`
-- `output/` — Chứa font đã gộp và file bundle kết quả (tự tạo khi chạy)
-- `tools/` — Chứa `msdf-atlas-gen.exe` (tự tải lần đầu trên Windows)
+- `output/` — Chứa font đã gộp và file bundle kết quả
+- `tools/` — Chứa `msdf-atlas-gen.exe`
 
 ---
 

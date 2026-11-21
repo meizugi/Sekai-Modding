@@ -1,23 +1,21 @@
 # Sekai-Modding
 
-Bộ công cụ mod **Project Sekai: Colorful Stage!** (hỗ trợ cả bản **JP** và **EN**): Việt hóa (font, story), đổi tốc độ chạy chữ, thử nghiệm judgement... bằng Python + `uv`, không cần Unity Editor.
+Bộ công cụ mod **Project Sekai: Colorful Stage!** (hỗ trợ cả bản **JP** và **EN**): Việt hóa (font, story), đổi tốc độ chạy chữ, thử nghiệm judgement... bằng Python + `uv`. Repo này được test bằng Windows 11
 
 > **Disclaimer:** Mọi hành động can thiệp vào file game đều vi phạm Điều khoản Dịch vụ (TOS) của Sega / Colorful Palette. Hãy cân nhắc và sao lưu file gốc trước khi sử dụng.
 ---
 
-## Hai loại mod
-
-Các mod được chia theo **thứ bị sửa** và **cách cài**:
+## Các loại mod
 
 | | **Mod Asset** (`asset_mods/`) | **Mod Package** (`package_mods/`) |
 | :--- | :--- | :--- |
-| **Sửa gì** | File asset/bundle riêng lẻ (font, story) | Trực tiếp **gói game `.xapk`** (asset bên trong hoặc code `libil2cpp.so`), rồi ký lại |
-| **Cài đặt** | Chép file vào `Android/data/<package>/files/data/...` | Cài file `.xapk` bằng **SAI** / XAPK Installer, không cần quyền `Android/data` |
+| **Can thiệp** | File asset/bundle riêng lẻ (font, story) | Trực tiếp **gói game `.xapk`** (asset bên trong hoặc code `libil2cpp.so`), rồi ký lại |
+| **Cài đặt** | Chép file vào `Android/data/<package>/files/data/...` | Cài file `.xapk` bằng **SAI** / XAPK Installer |
 | **Giao diện** | **GUI** (`uv run app.py`) hoặc CLI | **Chỉ CLI** |
-| **Cần thêm** | Không | **Java** (ký APK), ~1 GB trống ổ đĩa |
-| **Khi cài** | Giữ nguyên game gốc | Lần đầu phải gỡ game gốc (khác chữ ký), các lần sau cài đè |
+| **Phải cài thêm** | Không | **Java** (ký APK), ~1 GB trống ổ đĩa |
+| **Khi cài đặt** | Giữ nguyên game gốc | Lần đầu phải gỡ game gốc |
 
-Người dùng phổ thông chỉ cần **Mod Asset qua GUI**. Mod Package dành cho ai muốn can thiệp sâu hơn (hoặc không có quyền vào `Android/data`).
+Người dùng phổ thông chỉ cần **Mod Asset qua GUI**. Mod Package dành cho ai muốn can thiệp sâu hơn.
 
 ### Mod Asset — `asset_mods/`
 
@@ -31,10 +29,10 @@ Người dùng phổ thông chỉ cần **Mod Asset qua GUI**. Mod Package dành
 | Mod | Mô tả | Hướng dẫn |
 | :--- | :--- | :--- |
 | **Tốc độ chữ** (`speed_change/`) | Đổi tốc độ chạy chữ hội thoại (gốc `60ms`), patch đủ các prefab `TalkWindow` | [package_mods/speed_change/README.md](package_mods/speed_change/README.md) |
-| **Font XAPK** (`font_patch/`) | Patch font thẳng vào XAPK, không cần `Android/data` / Shizuku / Root (có thể gộp luôn tốc độ chữ) | [package_mods/font_patch/README.md](package_mods/font_patch/README.md) |
-| **Judgement** (`judge_change/`) | *Thử nghiệm:* patch `libil2cpp.so` để đổi cửa sổ judgement (preset `wide`, `scale`) | [package_mods/judge_change/README.md](package_mods/judge_change/README.md) |
+| **Font XAPK** (`font_patch/`) | Patch font thẳng vào XAPK | [package_mods/font_patch/README.md](package_mods/font_patch/README.md) |
+| **Judgement** (`judge_change/`) | *Unstable:* patch `libil2cpp.so` để hack judgement (preset `wide`, `scale`) | [package_mods/judge_change/README.md](package_mods/judge_change/README.md) |
 
-Cách hoạt động chung, tùy chọn dùng chung và cách viết thêm một mod package mới: [package_mods/README.md](package_mods/README.md).
+Đến [package_mods/README.md](package_mods/README.md) để tìm hiểu thêm.
 
 ### Công cụ phụ
 
@@ -47,7 +45,7 @@ Cách hoạt động chung, tùy chọn dùng chung và cách viết thêm một
 ## Cách dùng nhanh
 
 - **GUI (Mod Asset):** `uv run app.py` — gồm hướng dẫn cho Mod Story và Mod Font.
-- **CLI:** dùng khi cần tham số nâng cao (`--match-cap-height`, `--scale`, `--y-offset`, `--weight`, `--charset`, giải mã/mã hóa bundle riêng, mọi Mod Package...).
+- **CLI:** dùng khi cần tham số nâng cao (`--match-cap-height`, `--scale`, `--y-offset`, `--weight`, `--charset`,...).
 
 ```powershell
 uv run app.py                                          # Mod Asset qua giao diện
@@ -78,3 +76,6 @@ uv run package_mods/judge_change/judge_change.py       # XAPK: nới cửa sổ 
 3. **Bắt đầu:**
    - Mod Asset: mở giao diện `uv run app.py`, hoặc xem [asset_mods/font/README.md](asset_mods/font/README.md) và [asset_mods/story/README.md](asset_mods/story/README.md).
    - Mod Package: cài **Java** (xem [package_mods/README.md](package_mods/README.md)) rồi chạy mod bạn cần.
+
+## Cách truy cập `Android/data/`
+Khuyến nghị sử dụng ZArchiver và Shizuku, xem hướng dẫn ở nguồn khác.
