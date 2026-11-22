@@ -41,8 +41,26 @@ Mọi mod dùng cùng một bộ tùy chọn nguồn/đầu ra/ký:
 ## Cài lên Android
 
 1. Chép file `.xapk` sang điện thoại, cài bằng **SAI** → **Install APKs** → chọn file.
-2. **Lần đầu** chuyển từ bản gốc (CH Play / QooApp) sang bản mod: khác chữ ký nên phải **gỡ game gốc trước** (nhớ liên kết tài khoản / lưu Transfer ID!), trừ khi máy có Root + LSPosed + Core Patch.
+2. **Lần đầu** chuyển từ bản gốc (CH Play / QooApp) sang bản mod: khác chữ ký nên phải **gỡ game gốc trước** (nhớ liên kết tài khoản / lưu Transfer ID!, xem thêm [Hạn chế](#hạn-chế)), trừ khi máy có Root + LSPosed + Core Patch.
 3. **Từ lần thứ 2**: cài đè trực tiếp, không mất dữ liệu.
+
+## Hạn chế
+
+Bản mod package được **ký lại bằng debug keystore của máy bạn** (khác chữ ký của SEGA) và không cài từ Google Play. Google Sign-In, Play Games và Play Billing đối chiếu package name cùng chữ ký ứng dụng với bản SEGA đã đăng ký, nên:
+
+| Tính năng trong game | Trên bản mod |
+| :--- | :--- |
+| Đăng nhập / liên kết tài khoản **Google** (Play Games) | **Không dùng được** |
+| Mua hàng bằng **Google Play** (nạp tiền) | **Không mua được** |
+| Đăng nhập bằng **Transfer ID** (ID + mật khẩu chuyển tài khoản của game) | Dùng được, không phụ thuộc Google |
+| Ứng dụng Google Play Store và các app khác trên máy | Không ảnh hưởng |
+
+- **Đặt Transfer ID và lưu lại trước khi gỡ bản gốc.** Nếu tài khoản chỉ liên kết Google, bạn sẽ không vào lại được từ bản mod.
+- Cần liên kết Google hoặc nạp tiền thì dùng **bản gốc**. Tài khoản nằm trên server nên không mất khi đổi bản, nhưng đổi giữa bản gốc và bản mod phải **gỡ cài đặt** (khác chữ ký) và dữ liệu đã tải về máy sẽ mất.
+- Game còn gửi **Play Integrity token** lên server khi xử lý tài khoản (`UserAccountManager`). Bản ký lại, cài ngoài Google Play không được Google xác nhận là bản chính hãng. Chưa rõ server xử lý token này ra sao.
+- Không có cách giữ chữ ký gốc vì cần khóa riêng của SEGA. Máy Root có LSPosed + Core Patch (giả chữ ký) có thể khác, chưa được kiểm tra.
+
+> Các thư viện Google và lớp `PlayIntegrityService` nói trên đã được xác nhận có trong XAPK 7.1.0. Việc đăng nhập/mua hàng bị lỗi trên bản ký lại là hành vi chuẩn của Android/Google, chưa được thử đầy đủ trên game.
 
 ---
 
