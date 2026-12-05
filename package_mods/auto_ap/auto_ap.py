@@ -1,66 +1,45 @@
 #!/usr/bin/env python3
 """Project Sekai hands-free Auto-AP package mod with per-note timing jitter (CLI).
 
-Reverse engineered and verified against JP arm64 build ``com.sega.pjsekai`` 7.1.1
-(version_code 300132, Unity 2022.3.62f2, ``libil2cpp.so`` SHA-256 prefix ``28d73853f0004b79``).
+Update-resilient design: instead of hardcoding file offsets, PC-relative ``adrp``/``bl``
+bytes, or struct/vtable offsets from a single game version, every build resolves its own
+``libil2cpp.so`` + ``global-metadata.dat`` via :mod:`pkgcore.il2cpp`:
 
-How it works
-------------
-* Every manual live controller (Solo, Challenge, Multi, Cheerful Carnival, Rank) calls
-  ``Sekai.Core.Live.LiveLogic::OnInput`` each frame while ``isAuto`` remains ``false`` in
-  ``UserLiveRequest`` / ``UserChallengeLiveStartRequest`` — so **no Auto-Live charges are
-  consumed** and clears count as normal manual plays.
-* Patching ``LiveLogic::OnInput`` replaces manual touch processing with a self-contained,
-  position-independent ARM64 loop that:
-    1. Scans active notes in ``LiveLogic.noteArray`` with a 45 ms lookahead.
-    2. Computes a per-note triangular-distributed timing lead in ``[0, jitter_ms]``
-       (seeded per-run from ``LiveLogic`` / ``noteArray`` ASLR addresses + ``NoteBase.Id``)
-       so ``shiftedTime = realTime + lead`` is **always >= realTime**. Because
-       ``ConnectionNote::Excute`` and ``LongHoldCombo::Excute`` have 0 ms late tolerance
-       (they mark hold/trace-slide ticks ``Miss`` one frame after ``realTime >= tick.time``),
-       keeping ``shiftedTime >= realTime`` prevents tick/trace misses while 60 Hz frame
-       quantization (16.67 ms) still spreads actual hit offsets across both Fast and Late
-       Perfect around 0 ms.
-    3. Records real ``OffsetJudgeTime`` (``note.time - currentTime``) and assigns
-       ``JustPerfect`` (<= 8.33 ms) or ``Perfect`` (Fast / Late) into ``NoteBase.JudgeInfo``
-       right on the frame each note (or ``LongNote.childNote``) crosses its jittered hit time.
-    4. Invokes virtual ``NoteBase::AutoJudgment(&shiftedFrameInfo)`` to settle the note.
-    5. Increments ``LiveLogic.TapCount`` once per tap/flick/trace/hold-start note (so clear
-       requests report a realistic non-zero ``tapCount`` instead of ``0``).
-* Four small signature patches in ``NoteBase::AutoJudgment``, ``LongNote::AutoJudgment``,
-  ``ConnectionNote::AutoJudgment``, and ``LongHoldCombo::AutoJudgment`` preserve the
-  pre-computed ``Perfect`` / ``JustPerfect`` ``JudgeInfo`` and ``OffsetJudgeTime`` instead of
-  overwriting them with ``NoteResult.Auto`` (4).
+  * Decrypts ``global-metadata.dat`` automatically (survives XOR key rotations).
+  * Looks up ``LiveLogic``, ``NoteBase``, ``LongNote``, ``ConnectionNote``, and
+    ``LongHoldCombo`` method VAs & byte spans by C# name.
+  * Decodes all field offsets and vtable slots directly from the build's own getters and
+    ``LiveLogic::OnAutoInput`` / ``NoteBase::AutoJudgment`` / ``LongNote::AutoJudgment``.
+  * Patches ``LiveLogic::OnInput`` in place with a position-independent ARM64 loop and
+    applies 5 method-scoped patches to ``*Note::AutoJudgment`` so jittered ``Perfect`` /
+    ``JustPerfect`` judgements and ``OffsetJudgeTime`` are preserved.
+  * Leaves ``isAuto == false`` in live requests (no Auto-Live charges consumed) and
+    increments ``LiveLogic.TapCount`` per tap/flick/trace/hold-start note.
 
-Every patch site is located strictly by exact byte signature via ``pkgcore.binpatch``; if a
-future build changes compiler output, the build refuses safely instead of guessing addresses.
+Verified on JP arm64 ``com.sega.pjsekai`` 7.1.1 (version_code 300132); refuses cleanly if
+a future update structurally rewrites the target methods.
 """
 
 from __future__ import annotations
 
 import argparse
+from dataclasses import dataclass
 import struct
 import sys
 import time
 import zipfile
 from pathlib import Path
-from typing import Callable, Dict, List, Sequence, Tuple
+from typing import Callable, Dict, List, Optional, Sequence, Tuple
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from pkgcore import binpatch, xapk, zipio  # noqa: E402
-from pkgcore.binpatch import BinaryPatch, arm64  # noqa: E402
+from pkgcore import binpatch, il2cpp, xapk, zipio  # noqa: E402
+from pkgcore.binpatch import arm64  # noqa: E402
 
 BASE_DIR = Path(__file__).resolve().parent
 WORK_DIR = BASE_DIR / "work"
 OUTPUT_DIR = BASE_DIR / "output"
 
 LIB_ENTRY = "lib/arm64-v8a/libil2cpp.so"
-
-# Verified build provenance for the exact signatures below:
-#   Package: com.sega.pjsekai 7.1.1 (version_code 300132, arm64-v8a)
-#   libil2cpp.so: 199,530,672 bytes, sha256 prefix 28d73853f0004b79
-#   VA -> file offset delta in PT_LOAD[1] (.text / il2cpp): -0x4000
-TARGET_BUILD_NOTE = "com.sega.pjsekai 7.1.1 (300132) arm64-v8a"
 
 # Jitter bounds:
 #   NormalNote Perfect window is +-2.5 frames = +-41.67 ms (tightest in the game).
@@ -376,77 +355,384 @@ class Arm64Builder:
 
 
 # ---------------------------------------------------------------------------
-# Verified 7.1.1 (300132) patch sites
+# Minimal AArch64 decoders + dynamic layout resolution (update-resilient)
 # ---------------------------------------------------------------------------
 
-# 1. Sekai.Live.ConnectionNote::AutoJudgment @ VA 0x0509b510 (file_off 0x05097510)
-#    Slot 4: `mov w1, #4` (NoteResult.Auto) -> `mov w1, #8` (NoteResult.JustPerfect)
-CONN_ORIG = (
-    0x90FE74E8, 0xFD43D100, 0xF00337A8, 0x910023E0,
-    0x52800081, 0xFC08C260, 0xF947F908, 0x2A1F03E2,
-    0xF90007FF, 0xF9400103, 0x9513C559, 0xF94007E8,
-    0xF9400269, 0x528000C1, 0xAA1303E0, 0xF9004E68,
-    0xF9425D28, 0xF9426122, 0xD63F0100,
-)
-
-# 2. Sekai.Live.LongHoldCombo::AutoJudgment @ VA 0x050a0424 (file_off 0x0509c424)
-#    Slot 9: `mov w1, #4` (NoteResult.Auto) -> `mov w1, #8` (NoteResult.JustPerfect)
-HOLD_ORIG = (
-    0xBD407A60, 0xBD400A81, 0x1E212000, 0x5400006D,
-    0x2A1F03E0, 0x14000012, 0xD0033788, 0xF947F908,
-    0x910023E0, 0x52800081, 0x2A1F03E2, 0xF9400103,
-    0xF90007FF, 0x9513B191, 0xF94007E8, 0xF9400269,
-    0x528000C1, 0xAA1303E0, 0xF9004E68, 0xF9425D28,
-    0xF9426122, 0xD63F0100, 0x52800020,
-)
-
-# 3. Sekai.Live.NoteBase::AutoJudgment @ VA 0x050a3078 (file_off 0x0509f078)
-#    Slots 6..18: preserve JudgeInfo if >= 7 (set by OnInput), else write (JustPerfect=8, Just=3)
-NOTEBASE_ORIG = (
-    0xBD407A60, 0xBD400A81, 0x1E212000, 0x5400006D,
-    0x2A1F03E0, 0x14000012, 0xF0033768, 0xF947F908,
-    0x910023E0, 0x52800081, 0x2A1F03E2, 0xF9400103,
-    0xF90007FF, 0x9513A67C, 0xF94007E8, 0xF9400269,
-    0x528000C1, 0xAA1303E0, 0xF9004E68, 0xF9425D28,
-    0xF9426122, 0xD63F0100, 0x52800020,
-)
-
-# 4a. Sekai.Live.LongNote::AutoJudgment (JudgeInfo block) @ VA 0x050a1fe4 (file_off 0x0509dfe4)
-#     Slots 1..12: preserve JudgeInfo if >= 7 (set by OnInput), else write (JustPerfect=8, Just=3)
-LONG_JUDGE_ORIG = (
-    0xB900EA60, 0xB0033788, 0xF947F908, 0x910103E0,
-    0x52800081, 0x2A1F03E2, 0xF9400103, 0xF90023FF,
-    0x9513AAA6, 0xF94023E8, 0xF9400269, 0xAA1303E0,
-    0xF9004E68, 0xF9425528, 0xF9425921,
-)
-
-# 4b. Sekai.Live.LongNote::AutoJudgment (OffsetJudgeTime clear) @ VA 0x050a2080 (file_off 0x0509e080)
-#     Slot 5: `str wzr, [x19, #0x8c]` -> `nop` so jittered OffsetJudgeTime is preserved
-LONG_OFFSET_ORIG = (
-    0xF94002A8, 0xAA1503E0, 0xF9425D09, 0xF9426102,
-    0xD63F0120, 0xB9008E7F, 0x3CC0C280, 0x3DC00281,
-    0x910083E1, 0xAA1303E0, 0x3C82C3E0, 0x3D800BE1,
-    0x94000021,
-)
-
-# 5. Sekai.Core.Live.LiveLogic::OnInput @ VA 0x05477070 (file_off 0x05473070, 1556 bytes total)
-#    Exact first 16 words used as a unique anchor; full replacement overwrites the head of
-#    OnInput cleanly and returns before touching any later method.
-ONINPUT_ANCHOR_WORDS = (
-    0xD10343FF, 0xFD0033E8, 0xA9077BFD, 0xA9086FFC,
-    0xA90967FA, 0xA90A5FF8, 0xA90B57F6, 0xA90C4FF4,
-    0xD0034F14, 0x396DC688, 0xAA0003F3, 0x37000608,
-    0x900319A0, 0xF9472400, 0x97D6045D, 0x900319A0,
-)
-ONINPUT_MAX_BYTES = 1556  # VA 0x05477070 .. 0x05477684 (next method: RankLiveController::OnSystemPause)
+def _dec_ldr_x(insn: int) -> Optional[Tuple[int, int, int]]:
+    if (insn & 0xFFC00000) != 0xF9400000:
+        return None
+    return insn & 0x1F, (insn >> 5) & 0x1F, ((insn >> 10) & 0xFFF) * 8
 
 
-def _emit_judge_info_store(b: Arm64Builder, note_reg: int) -> None:
+def _dec_str_x(insn: int) -> Optional[Tuple[int, int, int]]:
+    if (insn & 0xFFC00000) != 0xF9000000:
+        return None
+    return insn & 0x1F, (insn >> 5) & 0x1F, ((insn >> 10) & 0xFFF) * 8
+
+
+def _dec_ldr_w(insn: int) -> Optional[Tuple[int, int, int]]:
+    if (insn & 0xFFC00000) != 0xB9400000:
+        return None
+    return insn & 0x1F, (insn >> 5) & 0x1F, ((insn >> 10) & 0xFFF) * 4
+
+
+def _dec_str_w(insn: int) -> Optional[Tuple[int, int, int]]:
+    if (insn & 0xFFC00000) != 0xB9000000:
+        return None
+    return insn & 0x1F, (insn >> 5) & 0x1F, ((insn >> 10) & 0xFFF) * 4
+
+
+def _dec_ldrsw(insn: int) -> Optional[Tuple[int, int, int]]:
+    if (insn & 0xFFC00000) != 0xB9800000:
+        return None
+    return insn & 0x1F, (insn >> 5) & 0x1F, ((insn >> 10) & 0xFFF) * 4
+
+
+def _dec_ldr_s(insn: int) -> Optional[Tuple[int, int, int]]:
+    if (insn & 0xFFC00000) != 0xBD400000:
+        return None
+    return insn & 0x1F, (insn >> 5) & 0x1F, ((insn >> 10) & 0xFFF) * 4
+
+
+def _dec_add_x_imm(insn: int) -> Optional[Tuple[int, int, int]]:
+    if (insn & 0xFFC00000) != 0x91000000:
+        return None
+    return insn & 0x1F, (insn >> 5) & 0x1F, (insn >> 10) & 0xFFF
+
+
+def _dec_mov_x_reg(insn: int) -> Optional[Tuple[int, int]]:
+    if (insn & 0xFFE0FFE0) != 0xAA0003E0:
+        return None
+    return insn & 0x1F, (insn >> 16) & 0x1F
+
+
+def _dec_blr(insn: int) -> Optional[int]:
+    if (insn & 0xFFFFFC1F) != 0xD63F0000:
+        return None
+    return (insn >> 5) & 0x1F
+
+
+def _is_bl(insn: int) -> bool:
+    return (insn & 0xFC000000) == 0x94000000
+
+
+def _dec_fcmp_s(insn: int) -> Optional[Tuple[int, int]]:
+    if (insn & 0xFFE0FC1F) != 0x1E202000:
+        return None
+    return (insn >> 5) & 0x1F, (insn >> 16) & 0x1F
+
+
+def _dec_b_cond(insn: int) -> Optional[Tuple[int, int]]:
+    if (insn & 0xFF000010) != 0x54000000:
+        return None
+    imm19 = (insn >> 5) & 0x7FFFF
+    if imm19 & (1 << 18):
+        imm19 -= 1 << 19
+    return insn & 0xF, imm19
+
+
+def _dec_ldur_q(insn: int) -> Optional[Tuple[int, int, int]]:
+    if (insn & 0xFFE00C00) != 0x3CC00000:
+        return None
+    imm9 = (insn >> 12) & 0x1FF
+    if imm9 & (1 << 8):
+        imm9 -= 1 << 9
+    return insn & 0x1F, (insn >> 5) & 0x1F, imm9
+
+
+def _store_offset_to_base(insn: int, base_reg: int) -> Optional[int]:
+    """If ``insn`` stores to ``[base_reg, #off]``, return ``off``, else ``None``."""
+    if ((insn >> 5) & 0x1F) != base_reg:
+        return None
+    top = insn & 0xFFC00000
+    if top in (0xF9000000, 0xFD000000):  # STR X/D
+        return ((insn >> 10) & 0xFFF) * 8
+    if top in (0xB9000000, 0xBD000000):  # STR W/S
+        return ((insn >> 10) & 0xFFF) * 4
+    if top == 0x79000000:  # STR H
+        return ((insn >> 10) & 0xFFF) * 2
+    if top == 0x39000000:  # STR B
+        return (insn >> 10) & 0xFFF
+    if top == 0x3D800000:  # STR Q
+        return ((insn >> 10) & 0xFFF) * 16
+    if (insn & 0xFFE00C00) in (
+        0xF8000000, 0xB8000000, 0x78000000, 0x38000000,
+        0xBC000000, 0xFC000000, 0x3C800000,
+    ):  # STUR
+        imm9 = (insn >> 12) & 0x1FF
+        return imm9 - (1 << 9) if (imm9 & (1 << 8)) else imm9
+    stp_top = insn & 0xFFC00000
+    if stp_top in (0xA9000000, 0x6D000000):  # STP X/D (signed offset)
+        imm7 = (insn >> 15) & 0x7F
+        return (imm7 - (1 << 7) if (imm7 & 0x40) else imm7) * 8
+    if stp_top in (0x29000000, 0x2D000000):  # STP W/S
+        imm7 = (insn >> 15) & 0x7F
+        return (imm7 - (1 << 7) if (imm7 & 0x40) else imm7) * 4
+    if stp_top == 0xAD000000:  # STP Q
+        imm7 = (insn >> 15) & 0x7F
+        return (imm7 - (1 << 7) if (imm7 & 0x40) else imm7) * 16
+    return None
+
+
+@dataclass(frozen=True)
+class LiveLayout:
+    """Field & vtable offsets decoded dynamically from the target ``libil2cpp.so``."""
+
+    # Sekai.Core.Live.LiveLogic
+    off_note_array: int
+    off_note_start_idx: int
+    off_frame_info: int
+    off_frame_time: int
+    off_frame_time_rel: int
+    off_tap_count: int
+    # Sekai.Live.NoteBase / LongNote
+    off_note_time: int
+    off_offset_judge_time: int
+    off_note_state: int
+    off_judge_info: int
+    off_child_note: int
+    off_note_id: int
+    # NoteBase Il2CppClass vtable byte offsets (methodInfo is always +8)
+    vtable_get_state: int
+    vtable_set_state: int
+    vtable_auto_judgment: int
+
+
+def _read_method_words(index: il2cpp.Il2CppIndex, va: int, max_bytes: int = 0x400) -> List[int]:
+    span = min(index.method_span(va), max_bytes)
+    if span < 8 or span % 4 != 0:
+        raise binpatch.PatchError(f"Invalid method span ({span} B) at VA {va:#x}.")
+    raw = index.elf.read_bytes(va, span)
+    return list(struct.unpack(f"<{span // 4}I", raw))
+
+
+def _decode_simple_accessor(
+    index: il2cpp.Il2CppIndex,
+    ns: str,
+    cls: str,
+    method: str,
+    decoder: Callable[[int], Optional[Tuple[int, int, int]]],
+    expected_reg: Optional[int] = None,
+) -> int:
+    va = index.find_method(ns, cls, method)
+    words = _read_method_words(index, va, max_bytes=32)
+    for i, w in enumerate(words[:6]):
+        if w == RET:
+            break
+        dec = decoder(w)
+        if dec is not None:
+            rt, rn, off = dec
+            if rn == 0 and (expected_reg is None or rt == expected_reg):
+                if any(words[j] == RET for j in range(i + 1, min(i + 4, len(words)))):
+                    return off
+    raise binpatch.PatchError(f"Cannot decode field offset from {ns}.{cls}::{method} @ {va:#x}.")
+
+
+def _find_vcalls(words: Sequence[int], start: int = 0) -> List[Tuple[int, int, int, int]]:
+    """Return ``(first_load_idx, blr_idx, klass_reg, vtable_off)`` for each IL2CPP vcall."""
+    vcalls: List[Tuple[int, int, int, int]] = []
+    for i in range(start, len(words)):
+        fn_reg = _dec_blr(words[i])
+        if fn_reg is None:
+            continue
+        fn_load: Optional[Tuple[int, int, int]] = None  # (idx, klass_reg, voff)
+        for j in range(i - 1, max(start - 1, i - 10), -1):
+            dec = _dec_ldr_x(words[j])
+            if dec is not None and dec[0] == fn_reg and dec[2] >= 0x100:
+                fn_load = (j, dec[1], dec[2])
+                break
+        if fn_load is None:
+            continue
+        fn_idx, klass_reg, voff = fn_load
+        # Confirm matching MethodInfo* load at [klass_reg, #(voff + 8)]
+        minfo_idx: Optional[int] = None
+        for j in range(max(start, i - 10), i):
+            dec = _dec_ldr_x(words[j])
+            if dec is not None and dec[1] == klass_reg and dec[2] == voff + 8:
+                minfo_idx = j
+                break
+        if minfo_idx is not None:
+            vcalls.append((min(fn_idx, minfo_idx), i, klass_reg, voff))
+    return vcalls
+
+
+def _find_this_reg(words: Sequence[int]) -> int:
+    """Find the callee-saved register (x19..x28) that receives ``this`` (x0) in the prologue."""
+    hits: List[int] = []
+    for w in words[:24]:
+        if _dec_blr(w) is not None or _is_bl(w):
+            break
+        mv = _dec_mov_x_reg(w)
+        if mv is not None and mv[1] == 0 and 19 <= mv[0] <= 28:
+            hits.append(mv[0])
+    if len(hits) != 1:
+        raise binpatch.PatchError(f"Expected 1 callee-saved 'this' register copy in prologue, got {hits}.")
+    return hits[0]
+
+
+def resolve_live_layout(index: il2cpp.Il2CppIndex) -> LiveLayout:
+    """Resolve all LiveLogic / NoteBase struct & vtable offsets from the target binary."""
+    # 1. Trivial leaf accessors
+    off_tap_count = _decode_simple_accessor(index, "Sekai.Core.Live", "LiveLogic", "get_TapCount", _dec_ldr_w, 0)
+    off_note_id = _decode_simple_accessor(index, "Sekai.Live", "NoteBase", "get_Id", _dec_ldr_w, 0)
+    off_note_state = _decode_simple_accessor(index, "Sekai.Live", "NoteBase", "get_State", _dec_ldr_w, 0)
+    off_offset_judge_time = _decode_simple_accessor(
+        index, "Sekai.Live", "NoteBase", "get_OffsetJudgeTime", _dec_ldr_s, 0
+    )
+    off_judge_info = _decode_simple_accessor(index, "Sekai.Live", "NoteBase", "set_JudgeInfo", _dec_str_x, 1)
+
+    # 2. Sekai.Core.Live.LiveLogic::OnAutoInput
+    auto_va = index.find_method("Sekai.Core.Live", "LiveLogic", "OnAutoInput")
+    auto_words = _read_method_words(index, auto_va, max_bytes=0x300)
+
+    this_regs = {0}
+    off_note_array: Optional[int] = None
+    off_note_start_idx: Optional[int] = None
+    off_frame_info: Optional[int] = None
+    frame_reg: Optional[int] = None
+
+    for w in auto_words:
+        if _dec_blr(w) is not None:
+            this_regs.discard(0)  # x0 clobbered by first call; callee-saved copy survives
+            break
+        mv = _dec_mov_x_reg(w)
+        if mv is not None and mv[1] in this_regs:
+            this_regs.add(mv[0])
+        if off_note_array is None:
+            ldx = _dec_ldr_x(w)
+            if ldx is not None and ldx[1] in this_regs and ldx[2] > 0:
+                off_note_array = ldx[2]
+        if off_note_start_idx is None:
+            ldsw = _dec_ldrsw(w)
+            if ldsw is not None and ldsw[1] in this_regs and ldsw[2] > 0:
+                off_note_start_idx = ldsw[2]
+        if off_frame_info is None:
+            addx = _dec_add_x_imm(w)
+            if addx is not None and addx[1] in this_regs and addx[2] > 0:
+                frame_reg, off_frame_info = addx[0], addx[2]
+
+    if off_note_array is None or off_note_start_idx is None or off_frame_info is None or frame_reg is None:
+        raise binpatch.PatchError("Failed to decode LiveLogic fields from LiveLogic::OnAutoInput.")
+
+    # Verify LiveFrameInfo is still 28 bytes (ldur q?, [frame_reg, #0xc])
+    if not any(
+        (d := _dec_ldur_q(w)) is not None and d[1] == frame_reg and d[2] == 0xC
+        for w in auto_words
+    ):
+        raise binpatch.PatchError("LiveFrameInfo size/layout changed (missing ldur q?, [frame, #0xc]).")
+
+    vcalls = _find_vcalls(auto_words)
+    if len(vcalls) < 2:
+        raise binpatch.PatchError(f"Expected >= 2 virtual calls in LiveLogic::OnAutoInput, found {len(vcalls)}.")
+    vtable_get_state = vcalls[0][3]
+    vtable_auto_judgment = vcalls[1][3]
+
+    # Decode off_note_time and off_frame_time around fcmp sA, sB
+    fcmp_hits = [(i, dec) for i, w in enumerate(auto_words) if (dec := _dec_fcmp_s(w)) is not None]
+    if len(fcmp_hits) != 1:
+        raise binpatch.PatchError(f"Expected 1 fcmp in LiveLogic::OnAutoInput, found {len(fcmp_hits)}.")
+    fcmp_idx, (sa, sb) = fcmp_hits[0]
+    off_note_time: Optional[int] = None
+    off_frame_time: Optional[int] = None
+    for j in range(fcmp_idx - 1, max(-1, fcmp_idx - 8), -1):
+        lds = _dec_ldr_s(auto_words[j])
+        if lds is None:
+            continue
+        st, rn, off = lds
+        if st in (sa, sb):
+            if rn in this_regs and off_frame_time is None:
+                off_frame_time = off
+            elif rn not in this_regs and off_note_time is None:
+                off_note_time = off
+    if off_note_time is None or off_frame_time is None:
+        raise binpatch.PatchError("Failed to decode note.time / currentTime from LiveLogic::OnAutoInput.")
+
+    # 3. vtable_set_state from Sekai.Live.NoteBase::AutoJudgment
+    nb_va = index.find_method("Sekai.Live", "NoteBase", "AutoJudgment")
+    nb_words = _read_method_words(index, nb_va, max_bytes=0x200)
+    nb_vcalls = _find_vcalls(nb_words)
+    set_state_cands = [vc[3] for vc in nb_vcalls if vc[3] != vtable_get_state]
+    if len(set_state_cands) != 1:
+        raise binpatch.PatchError(
+            f"Expected 1 set_State vtable slot in NoteBase::AutoJudgment, found {set_state_cands}."
+        )
+    vtable_set_state = set_state_cands[0]
+
+    # 4. off_child_note from Sekai.Live.LongNote::AutoJudgment (load right before vtable_auto_judgment call)
+    ln_va = index.find_method("Sekai.Live", "LongNote", "AutoJudgment")
+    ln_words = _read_method_words(index, ln_va, max_bytes=0x300)
+    ln_this = _find_this_reg(ln_words)
+    ln_auto_vcalls = [vc for vc in _find_vcalls(ln_words) if vc[3] == vtable_auto_judgment]
+    if len(ln_auto_vcalls) != 1:
+        raise binpatch.PatchError(
+            f"Expected 1 AutoJudgment vcall in LongNote::AutoJudgment, found {len(ln_auto_vcalls)}."
+        )
+    vc_start = ln_auto_vcalls[0][0]
+    off_child_note: Optional[int] = None
+    for j in range(vc_start - 1, max(-1, vc_start - 20), -1):
+        ldx = _dec_ldr_x(ln_words[j])
+        if ldx is not None and ldx[1] == ln_this and ldx[2] > 0:
+            off_child_note = ldx[2]
+            break
+    if off_child_note is None:
+        raise binpatch.PatchError("Failed to decode LongNote.childNote offset from LongNote::AutoJudgment.")
+
+    off_frame_time_rel = off_frame_time - off_frame_info
+    layout = LiveLayout(
+        off_note_array=off_note_array,
+        off_note_start_idx=off_note_start_idx,
+        off_frame_info=off_frame_info,
+        off_frame_time=off_frame_time,
+        off_frame_time_rel=off_frame_time_rel,
+        off_tap_count=off_tap_count,
+        off_note_time=off_note_time,
+        off_offset_judge_time=off_offset_judge_time,
+        off_note_state=off_note_state,
+        off_judge_info=off_judge_info,
+        off_child_note=off_child_note,
+        off_note_id=off_note_id,
+        vtable_get_state=vtable_get_state,
+        vtable_set_state=vtable_set_state,
+        vtable_auto_judgment=vtable_auto_judgment,
+    )
+    # Sanity-validate alignment & ARM64 immediate ranges before emitting code
+    for name, val, align, limit in (
+        ("off_note_array", layout.off_note_array, 8, 0x8000),
+        ("off_note_start_idx", layout.off_note_start_idx, 4, 0x4000),
+        ("off_frame_info", layout.off_frame_info, 4, 0x1000),
+        ("off_frame_time", layout.off_frame_time, 4, 0x4000),
+        ("off_tap_count", layout.off_tap_count, 4, 0x4000),
+        ("off_note_time", layout.off_note_time, 4, 0x4000),
+        ("off_offset_judge_time", layout.off_offset_judge_time, 4, 0x4000),
+        ("off_note_state", layout.off_note_state, 4, 0x4000),
+        ("off_judge_info", layout.off_judge_info, 4, 0x4000),
+        ("off_child_note", layout.off_child_note, 8, 0x8000),
+        ("off_note_id", layout.off_note_id, 4, 0x4000),
+        ("vtable_get_state", layout.vtable_get_state, 8, 0x7FF8),
+        ("vtable_set_state", layout.vtable_set_state, 8, 0x7FF8),
+        ("vtable_auto_judgment", layout.vtable_auto_judgment, 8, 0x7FF8),
+    ):
+        if val <= 0 or val >= limit or val % align != 0:
+            raise binpatch.PatchError(f"Decoded {name}={val:#x} outside safe ARM64 range.")
+    if not (0 <= layout.off_frame_time_rel <= 24 and layout.off_frame_time_rel % 4 == 0):
+        raise binpatch.PatchError(f"Decoded LiveFrameInfo time offset {layout.off_frame_time_rel:#x} out of range.")
+    return layout
+
+
+def _emit_judge_info_store(b: Arm64Builder, note_reg: int, layout: LiveLayout) -> None:
     """Write OffsetJudgeTime (`s3`) and JudgeInfo `(JustPerfect/Perfect, Just/Fast/Late)`
     into `note_reg` using `s13` = JustPerfectJudgeTimeHalf (8.333 ms).
     Clobbers: s4, w8, w9, w10."""
+    store_insns = (
+        [stp_w(9, 10, note_reg, layout.off_judge_info)]
+        if layout.off_judge_info <= 0xFC
+        else [
+            str_w(9, note_reg, layout.off_judge_info),
+            str_w(10, note_reg, layout.off_judge_info + 4),
+        ]
+    )
     b.emit(
-        str_s(3, note_reg, 0x8C),       # note.OffsetJudgeTime = realOffset (s3)
+        str_s(3, note_reg, layout.off_offset_judge_time),
         fabs_s(4, 3),                   # s4 = |realOffset|
         fcmp_s_zero(3),                 # realOffset > 0 -> Fast(1), else Late(2)
         movz_w(8, 1),
@@ -456,11 +742,11 @@ def _emit_judge_info_store(b: Arm64Builder, note_reg: int) -> None:
         cinc_w(9, 8, "le"),             # w9 = (|realOffset| <= 8.333ms) ? 8 (JustPerfect) : 7 (Perfect)
         movz_w(8, 3),                   # Just (3)
         csel_w(10, 8, 10, "le"),        # w10 = (|realOffset| <= 8.333ms) ? 3 (Just) : Fast/Late
-        stp_w(9, 10, note_reg, 0x98),   # note.JudgeInfo = (Result, Description)
+        *store_insns,
     )
 
 
-def build_oninput_code(jitter_ms: float) -> List[int]:
+def build_oninput_code(jitter_ms: float, layout: LiveLayout) -> List[int]:
     """Assemble the position-independent ARM64 replacement for ``LiveLogic::OnInput``."""
     if not (MIN_JITTER_MS <= jitter_ms <= MAX_JITTER_MS):
         raise ValueError(f"--jitter-ms must be in {MIN_JITTER_MS:g}..{MAX_JITTER_MS:g}")
@@ -482,26 +768,25 @@ def build_oninput_code(jitter_ms: float) -> List[int]:
         stp_x(29, 30, 31, 0x90),
     )
 
-    # x19 = liveLogic, x26 = liveLogic.noteArray ([x19, #0x30])
+    # x19 = liveLogic, x26 = liveLogic.noteArray
     b.emit(
         mov_x(19, 0),
-        ldr_x(26, 19, 0x30),
+        ldr_x(26, 19, layout.off_note_array),
     )
     b.cbz_x(26, "epilogue")
 
-    # x21 = noteStartIndex ([x19, #0x50]), x22 = &currentFrameInfo (x19 + 0x60)
-    # x23 = 0x20 + x21 * 8 (array element byte offset)
+    # x21 = noteStartIndex, x22 = &currentFrameInfo, x23 = 0x20 + x21 * 8
     b.emit(
-        ldrsw(21, 19, 0x50),
-        add_imm_x(22, 19, 0x60),
+        ldrsw(21, 19, layout.off_note_start_idx),
+        add_imm_x(22, 19, layout.off_frame_info),
         lsl_x(9, 21, 3),
         add_imm_x(23, 9, 0x20),
         # w24 = per-run seed = (x19 ^ (x19 >> 16)) ^ (x26 ^ (x26 >> 12))
         eor_x_lsr(8, 19, 19, 16),
         eor_x_lsr(9, 26, 26, 12),
         eor_w(24, 8, 9, 0),
-        # s8 = realTime ([x19, #0x68])
-        ldr_s(8, 19, 0x68),
+        # s8 = realTime
+        ldr_s(8, 19, layout.off_frame_time),
     )
     # Load FP constants:
     #   s9  = realTime + LOOKAHEAD_SEC
@@ -526,22 +811,21 @@ def build_oninput_code(jitter_ms: float) -> List[int]:
     b.emit(ldr_x_reg(20, 26, 23))  # x20 = noteArray[idx]
     b.cbz_x(20, "next_note")
 
-    # w25 = note->get_State() (vtable +0x4a8, methodInfo +0x4b0)
-    # Match stock OnAutoInput: skip only state == 6 (Done).
+    # w25 = note->get_State(); match stock OnAutoInput: skip only state == 6 (Done).
     b.emit(
         ldr_x(8, 20, 0),
         mov_x(0, 20),
-        ldr_x(9, 8, 0x4A8),
-        ldr_x(1, 8, 0x4B0),
+        ldr_x(9, 8, layout.vtable_get_state),
+        ldr_x(1, 8, layout.vtable_get_state + 8),
         blr(9),
         mov_w(25, 0),
         cmp_imm_w(25, 6),       # Done -> skip
     )
     b.b_cond("eq", "next_note")
 
-    # s0 = note.time ([x20, #0x78]); break once past realTime + 45 ms (array is time-sorted)
+    # s0 = note.time; break once past realTime + 45 ms (array is time-sorted)
     b.emit(
-        ldr_s(0, 20, 0x78),
+        ldr_s(0, 20, layout.off_note_time),
         fcmp_s(0, 9),
     )
     b.b_cond("gt", "epilogue")
@@ -552,7 +836,7 @@ def build_oninput_code(jitter_ms: float) -> List[int]:
     #   lead = (u / 510.0f) * max_jitter_sec        (in [0, max_jitter_sec], >= 0 always!)
     #   s2 = shiftedTime = realTime + lead          (always >= realTime -> 0 tick/trace misses)
     b.emit(
-        ldr_w(8, 20, 0xCC),     # note.Id
+        ldr_w(8, 20, layout.off_note_id),
         eor_w(8, 8, 24, 0),
         *load_u32(9, 0x9E3779B1),
         mul_w(8, 8, 9),
@@ -578,24 +862,24 @@ def build_oninput_code(jitter_ms: float) -> List[int]:
     b.emit(fcmp_s(0, 2))        # note.time <= shiftedTime ?
     b.b_cond("gt", "check_child")
     b.emit(fsub_s(3, 0, 8))     # s3 = note.time - realTime (positive = Fast, negative = Late)
-    _emit_judge_info_store(b, 20)
+    _emit_judge_info_store(b, 20, layout)
 
-    # If LongNote has childNote ([x20, #0xb8]), pre-populate childNote on the exact frame it fires
+    # If LongNote has childNote, pre-populate childNote on the exact frame it fires
     b.label("check_child")
-    b.emit(ldr_x(11, 20, 0xB8))
+    b.emit(ldr_x(11, 20, layout.off_child_note))
     b.cbz_x(11, "do_auto")
     b.emit(
-        ldr_w(8, 11, 0x94),     # child.state
+        ldr_w(8, 11, layout.off_note_state),
         cmp_imm_w(8, 6),
     )
     b.b_cond("eq", "do_auto")
     b.emit(
-        ldr_s(0, 11, 0x78),     # child.time
+        ldr_s(0, 11, layout.off_note_time),
         fcmp_s(0, 2),           # child.time <= shiftedTime ?
     )
     b.b_cond("gt", "do_auto")
     b.emit(fsub_s(3, 0, 8))     # s3 = child.time - realTime
-    _emit_judge_info_store(b, 11)
+    _emit_judge_info_store(b, 11, layout)
 
     # Copy 28-byte currentFrameInfo onto [sp, #0x00] with localFrameInfo.time = s2 (shiftedTime)
     b.label("do_auto")
@@ -604,31 +888,31 @@ def build_oninput_code(jitter_ms: float) -> List[int]:
         ldur_q(0, 22, 0xC),
         str_q(1, 31, 0),
         stur_q(0, 31, 0xC),
-        str_s(2, 31, 0x8),
-        # Call virtual note->AutoJudgment(&localFrameInfo) (vtable +0x618, methodInfo +0x620)
+        str_s(2, 31, layout.off_frame_time_rel),
+        # Call virtual note->AutoJudgment(&localFrameInfo)
         ldr_x(8, 20, 0),
         mov_x(0, 20),
         add_imm_x(1, 31, 0),
-        ldr_x(9, 8, 0x618),
-        ldr_x(2, 8, 0x620),
+        ldr_x(9, 8, layout.vtable_auto_judgment),
+        ldr_x(2, 8, layout.vtable_auto_judgment + 8),
         blr(9),
     )
 
-    # Increment LiveLogic.TapCount ([x19, #0x100]) once per newly judged tap/flick/hold-start
+    # Increment LiveLogic.TapCount once per newly judged tap/flick/hold-start
     b.cbz_w(0, "next_note")
     b.emit(cmp_imm_w(25, 2))
     b.b_cond("eq", "next_note")
     b.emit(cmp_imm_w(25, 3))
     b.b_cond("eq", "next_note")
     b.emit(
-        ldr_w(8, 19, 0x100),
+        ldr_w(8, 19, layout.off_tap_count),
         add_imm_w(8, 8, 1),
-        str_w(8, 19, 0x100),
+        str_w(8, 19, layout.off_tap_count),
     )
 
     b.label("next_note")
     b.emit(
-        ldr_x(26, 19, 0x30),    # reload noteArray
+        ldr_x(26, 19, layout.off_note_array),    # reload noteArray
         add_imm_w(21, 21, 1),
         add_imm_x(23, 23, 8),
     )
@@ -648,140 +932,333 @@ def build_oninput_code(jitter_ms: float) -> List[int]:
         RET,
     )
 
-    words = b.finalize()
-    if len(words) * 4 > ONINPUT_MAX_BYTES:
-        raise RuntimeError(
-            f"Generated OnInput payload ({len(words) * 4} B) exceeds {ONINPUT_MAX_BYTES} B budget"
-        )
-    return words
+    return b.finalize()
 
 
-def build_auto_judgment_patches() -> List[BinaryPatch]:
-    """Build the 5 small signature patches for NoteBase / LongNote / ConnectionNote / LongHoldCombo."""
-    # 1. ConnectionNote::AutoJudgment: NoteResult.Auto (4) -> NoteResult.JustPerfect (8)
-    conn_new = list(CONN_ORIG)
-    conn_new[4] = movz_w(1, 8)
+# ---------------------------------------------------------------------------
+# Method-scoped dynamic patchers (zero hardcoded build addresses/immediates)
+# ---------------------------------------------------------------------------
 
-    # 2. LongHoldCombo::AutoJudgment: NoteResult.Auto (4) -> NoteResult.JustPerfect (8)
-    hold_new = list(HOLD_ORIG)
-    hold_new[9] = movz_w(1, 8)
-
-    # 3. NoteBase::AutoJudgment: preserve JudgeInfo >= 7, fallback to (JustPerfect=8, Just=3)
-    notebase_new = list(NOTEBASE_ORIG)
-    notebase_new[6:19] = [
-        ldr_w(8, 19, 0x98),          # 6:  w8 = note.JudgeInfo.Result
-        cmp_imm_w(8, 7),             # 7:  already Perfect(7) or JustPerfect(8)?
-        0x5400008A,                  # 8:  b.ge +16 (-> slot 12)
-        movz_w(1, 8),                # 9:  fallback: JustPerfect (8)
-        movz_w(2, 3),                # 10: fallback: Just (3)
-        stp_w(1, 2, 19, 0x98),       # 11: store fallback JudgeInfo
-        NOP,                         # 12:
-        NOP,                         # 13:
-        NOP,                         # 14:
-        NOP,                         # 15:
-        ldr_x(9, 19, 0),             # 16: restore setup for set_State(6)
-        movz_w(1, 6),                # 17:
-        mov_x(0, 19),                # 18:
+def _build_judge_preserve_block(
+    this_reg: int,
+    klass_reg: int,
+    off_judge_info: int,
+    block_len: int,
+    *,
+    set_state_done: bool,
+) -> List[int]:
+    store_insns = (
+        [stp_w(1, 2, this_reg, off_judge_info)]
+        if off_judge_info <= 0xFC
+        else [str_w(1, this_reg, off_judge_info), str_w(2, this_reg, off_judge_info + 4)]
+    )
+    skip_words = 3 + len(store_insns)
+    head = [
+        ldr_w(8, this_reg, off_judge_info),
+        cmp_imm_w(8, 7),
+        0x54000000 | ((skip_words & 0x7FFFF) << 5) | COND_CODES["ge"],
+        movz_w(1, 8),
+        movz_w(2, 3),
+        *store_insns,
     ]
-
-    # 4a. LongNote::AutoJudgment: preserve JudgeInfo >= 7, fallback to (JustPerfect=8, Just=3)
-    long_judge_new = list(LONG_JUDGE_ORIG)
-    long_judge_new[1:13] = [
-        ldr_w(8, 19, 0x98),          # 1:  w8 = note.JudgeInfo.Result
-        cmp_imm_w(8, 7),             # 2:  already Perfect(7) or JustPerfect(8)?
-        0x5400008A,                  # 3:  b.ge +16 (-> slot 7)
-        movz_w(1, 8),                # 4:  fallback: JustPerfect (8)
-        movz_w(2, 3),                # 5:  fallback: Just (3)
-        stp_w(1, 2, 19, 0x98),       # 6:  store fallback JudgeInfo
-        NOP,                         # 7:
-        NOP,                         # 8:
-        NOP,                         # 9:
-        NOP,                         # 10:
-        ldr_x(9, 19, 0),             # 11: restore setup for get_State()
-        mov_x(0, 19),                # 12:
-    ]
-
-    # 4b. LongNote::AutoJudgment: preserve OffsetJudgeTime (NOP out `str wzr, [x19, #0x8c]`)
-    long_off_new = list(LONG_OFFSET_ORIG)
-    long_off_new[5] = NOP
-
-    return [
-        BinaryPatch(
-            name="auto-ap-connection-note",
-            signature=arm64(*CONN_ORIG),
-            replacement=arm64(*conn_new),
-            description="ConnectionNote::AutoJudgment -> JustPerfect (8)",
-        ),
-        BinaryPatch(
-            name="auto-ap-long-hold-combo",
-            signature=arm64(*HOLD_ORIG),
-            replacement=arm64(*hold_new),
-            description="LongHoldCombo::AutoJudgment -> JustPerfect (8)",
-        ),
-        BinaryPatch(
-            name="auto-ap-notebase",
-            signature=arm64(*NOTEBASE_ORIG),
-            replacement=arm64(*notebase_new),
-            description="NoteBase::AutoJudgment -> keep jittered Perfect/JustPerfect JudgeInfo",
-        ),
-        BinaryPatch(
-            name="auto-ap-longnote-judge",
-            signature=arm64(*LONG_JUDGE_ORIG),
-            replacement=arm64(*long_judge_new),
-            description="LongNote::AutoJudgment -> keep jittered Perfect/JustPerfect JudgeInfo",
-        ),
-        BinaryPatch(
-            name="auto-ap-longnote-offset",
-            signature=arm64(*LONG_OFFSET_ORIG),
-            replacement=arm64(*long_off_new),
-            description="LongNote::AutoJudgment -> preserve OffsetJudgeTime",
-        ),
-    ]
-
-
-def apply_all_patches(data: bytes, jitter_ms: float) -> Tuple[bytes, List[Tuple[str, int]]]:
-    """Apply all Auto-AP patches in memory and return ``(patched_bytes, [(name, file_off), ...])``."""
-    applied: List[Tuple[str, int]] = []
-    buf = data
-
-    for patch in build_auto_judgment_patches():
-        buf, off = binpatch.apply_patch(buf, patch)
-        applied.append((patch.name, off))
-
-    # Patch 6: LiveLogic::OnInput located by exact 16-word anchor, then replaced in place
-    anchor = arm64(*ONINPUT_ANCHOR_WORDS)
-    payload = arm64(*build_oninput_code(jitter_ms))
-    hits = binpatch.find_all(buf, anchor)
-    if len(hits) != 1:
-        if not hits and binpatch.find_all(buf, payload):
-            raise binpatch.AlreadyPatchedError("'auto-ap-oninput': thư viện đã được patch từ trước.")
+    tail = (
+        [ldr_x(klass_reg, this_reg, 0), movz_w(1, 6), mov_x(0, this_reg)]
+        if set_state_done
+        else [ldr_x(klass_reg, this_reg, 0), mov_x(0, this_reg)]
+    )
+    pad = block_len - len(head) - len(tail)
+    if pad < 0:
         raise binpatch.PatchError(
-            f"'auto-ap-oninput': cần đúng 1 vị trí khớp chữ ký LiveLogic::OnInput nhưng tìm được {len(hits)}. "
-            f"Chữ ký này được xác nhận cho {TARGET_BUILD_NOTE}."
+            f"JudgeInfo block too small ({block_len} words, need >= {len(head) + len(tail)})."
         )
-    off = hits[0]
-    if off + len(payload) > len(buf):
-        raise binpatch.PatchError("'auto-ap-oninput': vị trí khớp vượt quá kích thước file.")
+    return head + [NOP] * pad + tail
 
-    out = bytearray(buf)
-    out[off : off + len(payload)] = payload
-    patched = bytes(out)
-    if len(binpatch.find_all(patched, payload)) != 1 or binpatch.find_all(patched, anchor):
-        raise binpatch.PatchError("'auto-ap-oninput': kiểm tra lại sau khi patch không đạt.")
-    applied.append(("auto-ap-oninput", off))
-    return patched, applied
+
+def _patch_auto_result_to_just_perfect(
+    index: il2cpp.Il2CppIndex,
+    buf: bytearray,
+    cls: str,
+    patch_name: str,
+    layout: LiveLayout,
+) -> Tuple[int, bool]:
+    """Patch ``mov w1, #4`` -> ``mov w1, #8`` inside ``Sekai.Live.<cls>::AutoJudgment``."""
+    va = index.find_method("Sekai.Live", cls, "AutoJudgment")
+    words = _read_method_words(index, va, max_bytes=0x200)
+    this_reg = _find_this_reg(words)
+
+    store_hits = [
+        i for i, w in enumerate(words)
+        if (d := _dec_str_x(w)) is not None and d[1] == this_reg and d[2] == layout.off_judge_info
+    ]
+    if len(store_hits) != 1:
+        raise binpatch.PatchError(
+            f"'{patch_name}': expected 1 JudgeInfo store in {cls}::AutoJudgment, found {len(store_hits)}."
+        )
+    store_idx = store_hits[0]
+
+    bl_idx = next((j for j in range(store_idx - 1, max(-1, store_idx - 16), -1) if _is_bl(words[j])), None)
+    if bl_idx is None:
+        raise binpatch.PatchError(f"'{patch_name}': missing JudgeInfo..ctor BL before store.")
+
+    mov4_hits = [j for j in range(max(0, bl_idx - 10), bl_idx) if words[j] == movz_w(1, 4)]
+    mov8_hits = [j for j in range(max(0, bl_idx - 10), bl_idx) if words[j] == movz_w(1, 8)]
+    if len(mov4_hits) == 0 and len(mov8_hits) == 1:
+        return index.elf.va_to_off(va + mov8_hits[0] * 4), True
+    if len(mov4_hits) != 1:
+        raise binpatch.PatchError(
+            f"'{patch_name}': expected 1 'mov w1, #4' before JudgeInfo..ctor, found {len(mov4_hits)}."
+        )
+    off = index.elf.va_to_off(va + mov4_hits[0] * 4)
+    buf[off : off + 4] = arm64(movz_w(1, 8))
+    return off, False
+
+
+def _validate_unpatched_judge_block(
+    words: Sequence[int],
+    block_start: int,
+    block_end: int,
+    this_reg: int,
+    off_judge_info: int,
+    patch_name: str,
+    *,
+    require_state_done: bool,
+) -> None:
+    block = words[block_start:block_end]
+    if movz_w(1, 4) not in block:
+        raise binpatch.PatchError(f"'{patch_name}': missing 'mov w1, #4' in JudgeInfo block.")
+    if not any(_is_bl(w) for w in block):
+        raise binpatch.PatchError(f"'{patch_name}': missing JudgeInfo..ctor call in JudgeInfo block.")
+    if not any(
+        (d := _dec_str_x(w)) is not None and d[1] == this_reg and d[2] == off_judge_info
+        for w in block
+    ):
+        raise binpatch.PatchError(f"'{patch_name}': missing JudgeInfo store in JudgeInfo block.")
+    if require_state_done and movz_w(1, 6) not in block:
+        raise binpatch.PatchError(f"'{patch_name}': missing 'mov w1, #6' (NoteState.Done) in block.")
+    # Guard against accidentally overwriting an unrelated field write added in a future update
+    for w in block:
+        st_off = _store_offset_to_base(w, this_reg)
+        if st_off is not None and st_off != off_judge_info:
+            raise binpatch.PatchError(
+                f"'{patch_name}': unexpected store to [x{this_reg}, #{st_off:#x}] inside JudgeInfo block."
+            )
+
+
+def _patch_notebase_auto_judgment(
+    index: il2cpp.Il2CppIndex,
+    buf: bytearray,
+    layout: LiveLayout,
+) -> Tuple[int, bool]:
+    va = index.find_method("Sekai.Live", "NoteBase", "AutoJudgment")
+    words = _read_method_words(index, va, max_bytes=0x200)
+    this_reg = _find_this_reg(words)
+
+    fcmp_hits = [i for i, w in enumerate(words) if _dec_fcmp_s(w) is not None]
+    if len(fcmp_hits) != 1:
+        raise binpatch.PatchError(f"'auto-ap-notebase': expected 1 fcmp, found {len(fcmp_hits)}.")
+    fcmp_idx = fcmp_hits[0]
+
+    block_start: Optional[int] = None
+    for j in range(fcmp_idx + 1, min(fcmp_idx + 4, len(words))):
+        br = _dec_b_cond(words[j])
+        if br is None:
+            continue
+        cond, delta = br
+        if cond == COND_CODES["le"]:
+            block_start = j + delta
+            break
+        if cond == COND_CODES["gt"]:
+            block_start = j + 1
+            break
+    if block_start is None or not (fcmp_idx < block_start < len(words)):
+        raise binpatch.PatchError("'auto-ap-notebase': cannot find JudgeInfo branch after fcmp.")
+
+    set_vcalls = [vc for vc in _find_vcalls(words, block_start) if vc[3] == layout.vtable_set_state]
+    if len(set_vcalls) != 1:
+        raise binpatch.PatchError(
+            f"'auto-ap-notebase': expected 1 set_State vcall after fcmp, found {len(set_vcalls)}."
+        )
+    block_end, _blr_idx, klass_reg, _voff = set_vcalls[0]
+    replacement = _build_judge_preserve_block(
+        this_reg, klass_reg, layout.off_judge_info, block_end - block_start, set_state_done=True
+    )
+    off = index.elf.va_to_off(va + block_start * 4)
+    if words[block_start:block_end] == replacement:
+        return off, True
+    _validate_unpatched_judge_block(
+        words, block_start, block_end, this_reg, layout.off_judge_info,
+        "auto-ap-notebase", require_state_done=True,
+    )
+    buf[off : off + len(replacement) * 4] = arm64(*replacement)
+    return off, False
+
+
+def _patch_longnote_auto_judgment(
+    index: il2cpp.Il2CppIndex,
+    buf: bytearray,
+    layout: LiveLayout,
+) -> Tuple[Tuple[int, bool], Tuple[int, bool]]:
+    va = index.find_method("Sekai.Live", "LongNote", "AutoJudgment")
+    words = _read_method_words(index, va, max_bytes=0x300)
+    this_reg = _find_this_reg(words)
+
+    fcmp_hits = [i for i, w in enumerate(words) if _dec_fcmp_s(w) is not None]
+    if len(fcmp_hits) != 1:
+        raise binpatch.PatchError(f"'auto-ap-longnote-judge': expected 1 fcmp, found {len(fcmp_hits)}.")
+    fcmp_idx = fcmp_hits[0]
+
+    # 4a. JudgeInfo preserve block: between pre-block field store and first get_State vcall after fcmp
+    get_vcalls = [vc for vc in _find_vcalls(words, fcmp_idx) if vc[3] == layout.vtable_get_state]
+    if not get_vcalls:
+        raise binpatch.PatchError("'auto-ap-longnote-judge': missing get_State vcall after fcmp.")
+    block_end, _blr_idx, klass_reg, _voff = get_vcalls[0]
+
+    block_start: Optional[int] = None
+    for j in range(block_end - 1, fcmp_idx, -1):
+        stw = _dec_str_w(words[j])
+        if stw is not None and stw[1] == this_reg and stw[2] != layout.off_judge_info:
+            block_start = j + 1
+            break
+    if block_start is None or block_start >= block_end:
+        raise binpatch.PatchError("'auto-ap-longnote-judge': cannot locate JudgeInfo block start.")
+
+    replacement = _build_judge_preserve_block(
+        this_reg, klass_reg, layout.off_judge_info, block_end - block_start, set_state_done=False
+    )
+    judge_off = index.elf.va_to_off(va + block_start * 4)
+    if words[block_start:block_end] == replacement:
+        judge_patched = True
+    else:
+        _validate_unpatched_judge_block(
+            words, block_start, block_end, this_reg, layout.off_judge_info,
+            "auto-ap-longnote-judge", require_state_done=False,
+        )
+        buf[judge_off : judge_off + len(replacement) * 4] = arm64(*replacement)
+        judge_patched = False
+
+    # 4b. Preserve OffsetJudgeTime: NOP out `str wzr, [this_reg, #off_offset_judge_time]`
+    clear_insn = str_w(31, this_reg, layout.off_offset_judge_time)
+    clear_hits = [i for i, w in enumerate(words) if w == clear_insn]
+    if len(clear_hits) == 1:
+        clr_off = index.elf.va_to_off(va + clear_hits[0] * 4)
+        buf[clr_off : clr_off + 4] = arm64(NOP)
+        clr_patched = False
+    elif len(clear_hits) == 0:
+        # Check already-patched: NOP right after a set_State vcall before childNote AutoJudgment
+        nop_hits = [
+            vc[1] + 1
+            for vc in _find_vcalls(words, block_end)
+            if vc[3] == layout.vtable_set_state and vc[1] + 1 < len(words) and words[vc[1] + 1] == NOP
+        ]
+        if len(nop_hits) != 1:
+            raise binpatch.PatchError(
+                "'auto-ap-longnote-offset': missing 'str wzr, [this, #OffsetJudgeTime]' in LongNote::AutoJudgment."
+            )
+        clr_off = index.elf.va_to_off(va + nop_hits[0] * 4)
+        clr_patched = True
+    else:
+        raise binpatch.PatchError(
+            f"'auto-ap-longnote-offset': expected 1 OffsetJudgeTime clear, found {len(clear_hits)}."
+        )
+
+    return (judge_off, judge_patched), (clr_off, clr_patched)
+
+
+def _patch_oninput(
+    index: il2cpp.Il2CppIndex,
+    buf: bytearray,
+    jitter_ms: float,
+    layout: LiveLayout,
+) -> Tuple[int, bool]:
+    va = index.find_method("Sekai.Core.Live", "LiveLogic", "OnInput")
+    span = index.method_span(va)
+    payload_words = build_oninput_code(jitter_ms, layout)
+    payload = arm64(*payload_words)
+    if len(payload) > span:
+        raise binpatch.PatchError(
+            f"'auto-ap-oninput': payload ({len(payload)} B) exceeds LiveLogic::OnInput span ({span} B)."
+        )
+    off = index.elf.va_to_off(va)
+    existing = bytes(buf[off : off + len(payload)])
+    if existing == payload or existing[:12] == payload[:12]:
+        return off, True
+    first_word = struct.unpack_from("<I", existing, 0)[0]
+    # Validate standard AArch64 function prologue (`sub sp, sp, #...` or `stp ..., [sp, ...]`)
+    is_sub_sp = (first_word & 0xFFC003FF) == 0xD10003FF
+    is_stp_sp = (first_word & 0x3BC003E0) == 0x290003E0
+    if not (is_sub_sp or is_stp_sp):
+        raise binpatch.PatchError(
+            f"'auto-ap-oninput': unexpected prologue word {first_word:#010x} at LiveLogic::OnInput ({va:#x})."
+        )
+    buf[off : off + len(payload)] = payload
+    return off, False
+
+
+def apply_all_patches(
+    il2cpp_bytes: bytes,
+    meta_bytes: bytes,
+    jitter_ms: float,
+) -> Tuple[bytes, List[Tuple[str, int]], LiveLayout]:
+    """Resolve IL2CPP metadata & layout dynamically, then apply all 6 Auto-AP patches."""
+    try:
+        elf = il2cpp.Elf64(il2cpp_bytes)
+        dec_meta = il2cpp.decrypt_metadata(elf, meta_bytes)
+        index = il2cpp.Il2CppIndex(elf, dec_meta)
+    except il2cpp.Il2CppError as e:
+        raise binpatch.PatchError(f"Không phân tích được IL2CPP/metadata của bản game này: {e}") from e
+
+    layout = resolve_live_layout(index)
+    buf = bytearray(il2cpp_bytes)
+
+    off_conn, p_conn = _patch_auto_result_to_just_perfect(
+        index, buf, "ConnectionNote", "auto-ap-connection-note", layout
+    )
+    off_hold, p_hold = _patch_auto_result_to_just_perfect(
+        index, buf, "LongHoldCombo", "auto-ap-long-hold-combo", layout
+    )
+    off_nb, p_nb = _patch_notebase_auto_judgment(index, buf, layout)
+    (off_ln_j, p_ln_j), (off_ln_o, p_ln_o) = _patch_longnote_auto_judgment(index, buf, layout)
+    off_on, p_on = _patch_oninput(index, buf, jitter_ms, layout)
+
+    flags = [p_conn, p_hold, p_nb, p_ln_j, p_ln_o, p_on]
+    if all(flags):
+        raise binpatch.AlreadyPatchedError("Thư viện libil2cpp.so đã được patch Auto-AP từ trước.")
+    if any(flags):
+        raise binpatch.PatchError(
+            f"Trạng thái patch không đồng nhất (đã patch một phần: {flags}); vui lòng dùng XAPK gốc sạch."
+        )
+
+    sites = [
+        ("auto-ap-connection-note", off_conn),
+        ("auto-ap-long-hold-combo", off_hold),
+        ("auto-ap-notebase", off_nb),
+        ("auto-ap-longnote-judge", off_ln_j),
+        ("auto-ap-longnote-offset", off_ln_o),
+        ("auto-ap-oninput", off_on),
+    ]
+    return bytes(buf), sites, layout
 
 
 def make_patcher(jitter_ms: float) -> Callable[[Path], None]:
-    """Patcher for ``pkgcore.xapk.build_modded_xapk`` (single APK rewrite for all 6 sites)."""
+    """Patcher for ``pkgcore.xapk.build_modded_xapk`` (resolves metadata + patches libil2cpp.so)."""
     def patcher(extract_dir: Path) -> None:
+        try:
+            meta_bytes = il2cpp.read_metadata_from_splits(extract_dir)
+        except il2cpp.Il2CppError as e:
+            raise binpatch.PatchError(str(e)) from e
+
         patched_apks = 0
         for apk_file in sorted(extract_dir.glob("*.apk")):
             with zipfile.ZipFile(apk_file, "r") as zf:
                 if LIB_ENTRY not in zf.namelist():
                     continue
                 raw = zf.read(LIB_ENTRY)
-            patched, sites = apply_all_patches(raw, jitter_ms)
+            patched, sites, layout = apply_all_patches(raw, meta_bytes, jitter_ms)
+            print(
+                f"      IL2CPP layout: noteArray=+{layout.off_note_array:#x} "
+                f"time=+{layout.off_note_time:#x} judge=+{layout.off_judge_info:#x} "
+                f"tapCount=+{layout.off_tap_count:#x} vAuto=+{layout.vtable_auto_judgment:#x}"
+            )
             for name, off in sites:
                 print(f"      Patch {apk_file.name} :: {name:24s} @ file offset {off:#x}")
             if len(raw) > 50 * 1024 * 1024:
@@ -859,10 +1336,10 @@ def main() -> None:
         sys.exit(1)
 
     lines = [
-        f"Mode      : Auto-AP khi vào bài hát thường (không dùng lượt Auto-Live)",
+        "Mode      : Auto-AP khi vào bài hát thường (không dùng lượt Auto-Live)",
         f"Jitter    : lead 0..{args.jitter_ms:g} ms (60 FPS offset thực -16.7..+{args.jitter_ms:g} ms, tâm ~{(args.jitter_ms/2 - 8.33):+.1f} ms)",
-        f"TapCount  : tự cộng theo số nốt tap/flick/trace/hold-start",
-        f"Target    : {TARGET_BUILD_NOTE}",
+        "TapCount  : tự cộng theo số nốt tap/flick/trace/hold-start",
+        f"Target    : {source.tag} (resolved dynamically from IL2CPP metadata)",
     ]
     xapk.print_result("HOÀN TẤT!", output, t_start, lines)
 
