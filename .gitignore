@@ -40,6 +40,10 @@ package_mods/*/output/
 findings/
 handoff.md
 
+# b30 tool: downloaded account data (NEVER commit - contains personal account data)
+b30/data/
+*.suite.json
+
 temp/
 *.exe
 *.apk
