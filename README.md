@@ -31,6 +31,7 @@ Người dùng phổ thông chỉ cần **Mod Asset qua GUI**. Mod Package dành
 | **Tốc độ chữ** (`speed_change/`) | Đổi tốc độ chạy chữ hội thoại (gốc `60ms`), patch đủ các prefab `TalkWindow` | [package_mods/speed_change/README.md](package_mods/speed_change/README.md) |
 | **Font XAPK** (`font_patch/`) | Patch font thẳng vào XAPK | [package_mods/font_patch/README.md](package_mods/font_patch/README.md) |
 | **Judgement** (`judge_change/`) | *Unstable:* patch `libil2cpp.so` để hack judgement (preset `wide`, `scale`) | [package_mods/judge_change/README.md](package_mods/judge_change/README.md) |
+| **Auto-AP** (`auto_ap/`) | Patch `libil2cpp.so` tự đánh All Perfect có timing jitter + spoof `TapCount`, không tốn lượt Auto-Live | [package_mods/auto_ap/README.md](package_mods/auto_ap/README.md) |
 
 Đến [package_mods/README.md](package_mods/README.md) để tìm hiểu thêm.
 
@@ -52,6 +53,7 @@ uv run app.py                                          # Mod Asset qua giao di�
 uv run asset_mods/story/story_mod.py                   # Mod Story (menu tương tác)
 uv run package_mods/speed_change/speed_change.py 35    # XAPK: chữ chạy 35ms/ký tự
 uv run package_mods/judge_change/judge_change.py       # XAPK: nới cửa sổ judgement (thử nghiệm)
+uv run package_mods/auto_ap/auto_ap.py                 # XAPK: tự đánh Auto-AP có timing jitter
 ```
 
 ## Lưu ý thêm

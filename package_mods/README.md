@@ -7,6 +7,7 @@ Các mod **sửa trực tiếp gói game `.xapk`** rồi ký lại, chỉ dùng 
 | `speed_change/` | Asset: tốc độ chạy chữ hội thoại (`TalkWindow`) | [speed_change/README.md](speed_change/README.md) |
 | `font_patch/` | Asset: font tiếng Việt/Latin (+ tuỳ chọn gộp tốc độ chữ) | [font_patch/README.md](font_patch/README.md) |
 | `judge_change/` | Code: cửa sổ judgement trong `libil2cpp.so` *(thử nghiệm)* | [judge_change/README.md](judge_change/README.md) |
+| `auto_ap/` | Code: tự đánh All Perfect có timing jitter + spoof `TapCount` trong `libil2cpp.so` | [auto_ap/README.md](auto_ap/README.md) |
 
 > Mod Asset (font bundle, story) nằm ở [`asset_mods/`](../asset_mods/) và có GUI (`uv run app.py`).
 
@@ -74,7 +75,8 @@ package_mods/
 │   └── binpatch.py     #   patch khai báo theo "chữ ký" cho thư viện native
 ├── speed_change/       # mod: tốc độ chữ
 ├── font_patch/         # mod: font
-└── judge_change/       # mod: judgement
+├── judge_change/       # mod: judgement
+└── auto_ap/            # mod: tự đánh Auto-AP có timing jitter
 ```
 
 Một mod chỉ cần khai báo **sửa gì** dưới dạng một *patcher*: hàm nhận thư mục chứa các split APK đã giải nén và sửa tại chỗ. Phần còn lại do `pkgcore.xapk.build_modded_xapk` làm:
