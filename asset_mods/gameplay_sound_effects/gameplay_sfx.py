@@ -394,6 +394,14 @@ def patch_acb_bytes(
     wext_utf = cricodecs.utf.load(wext_raw) if wext_raw else None
     awb = cricodecs.awb.load(acb.embedded_awb_bytes())
 
+    # Snapshot existing constant values before calling `.set()` (which materializes mutable state)
+    orig_sampling_rates = [wf_utf.value(r, "SamplingRate") for r in range(wf_utf.row_count)]
+    orig_loop_starts = (
+        [wext_utf.value(r, "LoopStart") for r in range(wext_utf.row_count)]
+        if wext_utf is not None
+        else []
+    )
+
     encoded_cache: Dict[Tuple[str, float, bool], Tuple[bytes, int]] = {}
     cue_durations_ms: Dict[str, int] = {}
     replaced = 0
@@ -438,11 +446,13 @@ def patch_acb_bytes(
         awb.replace_bytes(awb_idx, hca_bytes)
 
         wf_utf.set(i, "NumChannels", 2)
-        wf_utf.set(i, "SamplingRate", TARGET_SR)
+        if orig_sampling_rates[i] != TARGET_SR:
+            wf_utf.set(i, "SamplingRate", TARGET_SR)
         wf_utf.set(i, "NumSamples", num_samples)
 
         if is_loop and wext_utf is not None and w.extension_data >= 0:
-            wext_utf.set(w.extension_data, "LoopStart", 0)
+            if orig_loop_starts[w.extension_data] != 0:
+                wext_utf.set(w.extension_data, "LoopStart", 0)
             wext_utf.set(w.extension_data, "LoopEnd", num_samples)
 
         dur_ms = 0xFFFFFFFF if is_loop else max(1, int(round(num_samples * 1000.0 / TARGET_SR)))
@@ -462,11 +472,19 @@ def patch_acb_bytes(
         if cname in cue_durations_ms:
             cue_utf.set(cidx, "Length", cue_durations_ms[cname])
 
+    # Preserve exact CRIWARE alignment (CRIWARE ADX2 rejects unaligned ACB data sections with E2015051807)
+    wf_utf.set_data_alignment(4)
+    cue_utf.set_data_alignment(4)
+    awb_bytes = awb.save_bytes()
+    if len(awb_bytes) % 32:
+        awb_bytes += b"\x00" * (32 - (len(awb_bytes) % 32))
+
     root_utf.set(0, "WaveformTable", wf_utf.build())
     root_utf.set(0, "CueTable", cue_utf.build())
     if wext_utf is not None:
         root_utf.set(0, "WaveformExtensionDataTable", wext_utf.build())
-    root_utf.set(0, "AwbFile", awb.save_bytes())
+    root_utf.set(0, "AwbFile", awb_bytes)
+    root_utf.set_data_alignment(32)
 
     rebuilt = root_utf.build()
     verify = cricodecs.acb.load(rebuilt)

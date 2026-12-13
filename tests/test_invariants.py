@@ -513,6 +513,30 @@ class TestGameplaySfxAndBrightnessInvariants(unittest.TestCase):
             self.assertTrue(decoded.startswith(b"RIFF"))
             self.assertGreater(n_samples, 0)
 
+    def test_acb_utf_32byte_alignment_invariant(self) -> None:
+        """
+        Regression test for CRIWARE E2015051807 ('Stream awb work overflow'):
+        CRIWARE ADX2 requires the root ACB @UTF data section and embedded AwbFile
+        to be 32-byte aligned.
+        """
+        import cricodecs
+
+        u = cricodecs.utf.create("Header")
+        u.add_column("AwbFile", cricodecs.utf.ColumnType.VLDATA)
+        u.add_column("StreamAwbTocWork", cricodecs.utf.ColumnType.VLDATA)
+        u.add_row()
+        u.set(0, "AwbFile", b"AFS2" + b"\x00" * 60)
+        u.set(0, "StreamAwbTocWork", b"")
+        u.set_data_alignment(32)
+        built = u.build()
+
+        data_off = struct.unpack_from(">I", built, 16)[0]
+        self.assertEqual((8 + data_off) % 32, 0, "Root @UTF data section must be 32-byte aligned")
+        u2 = cricodecs.utf.load(built)
+        awb_ref = u2.value(0, "AwbFile")
+        self.assertEqual((8 + data_off + awb_ref.offset) % 32, 0, "Embedded AwbFile must be 32-byte aligned")
+        self.assertEqual(awb_ref.size % 32, 0, "Embedded AwbFile size must be 32-byte aligned")
+
     def test_movz_w_encode_decode_roundtrip(self) -> None:
         for rd in (0, 1, 2, 15, 30):
             for imm in (0, 10, 50, 100, 0xFFFF):
