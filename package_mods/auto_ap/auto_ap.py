@@ -1183,10 +1183,11 @@ def _patch_oninput(
     if existing == payload or existing[:12] == payload[:12]:
         return off, True
     first_word = struct.unpack_from("<I", existing, 0)[0]
-    # Validate standard AArch64 function prologue (`sub sp, sp, #...` or `stp ..., [sp, ...]`)
+    # Validate standard AArch64 function prologue (`sub sp, sp, #...`, `stp ..., [sp, ...]`, or pre-index `str ..., [sp, #-N]!`)
     is_sub_sp = (first_word & 0xFFC003FF) == 0xD10003FF
-    is_stp_sp = (first_word & 0x3BC003E0) == 0x290003E0
-    if not (is_sub_sp or is_stp_sp):
+    is_stp_sp = (first_word & 0x3A4003E0) == 0x280003E0
+    is_str_sp_pre = (first_word & 0xBFE00FE0) == 0xB8000FE0
+    if not (is_sub_sp or is_stp_sp or is_str_sp_pre):
         raise binpatch.PatchError(
             f"'auto-ap-oninput': unexpected prologue word {first_word:#010x} at LiveLogic::OnInput ({va:#x})."
         )

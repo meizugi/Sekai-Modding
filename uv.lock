@@ -348,6 +348,44 @@ wheels = [
 ]
 
 [[package]]
+name = "cricodecs"
+version = "1.2.0"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/0b/f8/93ef405157e11c224f1bbcc9d91c9a42b04b654da1931f0bdd31b79466e7/cricodecs-1.2.0.tar.gz", hash = "sha256:00e657c6ec4f95c552bd69066b7c3b7825ec44330616fce01b4fff626e9501b9", size = 762165, upload-time = "2026-07-31T14:10:54.698Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/55/74/14b3c5b584daa018a76aa6e680b06e66db3464b79003b145f840f4aa7c78/cricodecs-1.2.0-cp310-cp310-macosx_14_0_arm64.whl", hash = "sha256:6fdfe91fc639a4757c53b6e49883bdfaf30c62187b17c14a3b1234f8700d235c", size = 1816391, upload-time = "2026-07-31T14:09:58.996Z" },
+    { url = "https://files.pythonhosted.org/packages/58/35/e499bb3320434d9ffc44270d510a6dae73450c9a418c818b189f0b2c7c0c/cricodecs-1.2.0-cp310-cp310-macosx_14_0_x86_64.whl", hash = "sha256:8c1bd71b8c33925bd932b3b845d1f47f7bdc255be139255479bfd7283e6e452a", size = 1907423, upload-time = "2026-07-31T14:10:00.718Z" },
+    { url = "https://files.pythonhosted.org/packages/01/97/5de39785e6820e97a0643da8b157dedcbcf10ca446b55d1b1a07edd2ae77/cricodecs-1.2.0-cp310-cp310-manylinux_2_26_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:86511a8bb77f0e537bab3dcb849a1de2ddacb9250345d0d84337676c3e75d54b", size = 2430778, upload-time = "2026-07-31T14:10:02.198Z" },
+    { url = "https://files.pythonhosted.org/packages/ae/eb/0e4e0d67807b60770a55dbcf81c14c56dc49ad5a02aa56063fa7a8a3f236/cricodecs-1.2.0-cp310-cp310-manylinux_2_26_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:aebd45f2249428b06cb67055a25da22f2881e7f39564f98119d50b22b790ebf6", size = 2588559, upload-time = "2026-07-31T14:10:03.613Z" },
+    { url = "https://files.pythonhosted.org/packages/ff/33/014218eeeab6eb07a146d947be1bc6e4d7616406920802224c7fc112b9c9/cricodecs-1.2.0-cp310-cp310-win_amd64.whl", hash = "sha256:8ba6a1c67b89f6c99bf77fe05b0cf4e67f37e6ed0df18e16db2faaac53876e78", size = 2123923, upload-time = "2026-07-31T14:10:05.109Z" },
+    { url = "https://files.pythonhosted.org/packages/ae/2b/90a01d92472215a3f2067b81130807798aff4e71841c4bbdd7110f210bcf/cricodecs-1.2.0-cp310-cp310-win_arm64.whl", hash = "sha256:45ca0143956ad692a45096c4ff7e8ed1d9b637f99c49faeb9cfd5507ad07312b", size = 2079531, upload-time = "2026-07-31T14:10:06.696Z" },
+    { url = "https://files.pythonhosted.org/packages/12/1d/a614435e069004c18f57398623f80354e85a60862c0f5e5694c0c02a62fb/cricodecs-1.2.0-cp311-cp311-macosx_14_0_arm64.whl", hash = "sha256:97409f2ce5a9daba079afbb1a8f8c52c9e456d0d4563c384d07a3a6eaaf08a6d", size = 1816632, upload-time = "2026-07-31T14:10:08.245Z" },
+    { url = "https://files.pythonhosted.org/packages/f4/54/84a61df00c9f0ed67bb85001f68d6b0d9461c925cee799aabaf24fdcd523/cricodecs-1.2.0-cp311-cp311-macosx_14_0_x86_64.whl", hash = "sha256:cb7c46d8e103496e3630ca163cbb3dccd12d7ad481fb5666ae67d1b2ae947d3f", size = 1907426, upload-time = "2026-07-31T14:10:09.76Z" },
+    { url = "https://files.pythonhosted.org/packages/32/5d/c6449609df0db299ed638e6adb899492477f41b971c9be5595a1dc87ca11/cricodecs-1.2.0-cp311-cp311-manylinux_2_26_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:2bb0a5ea67868d20aa5c0e7fda29ae5492f97a430a7b25a3b105673b3b78c62f", size = 2430195, upload-time = "2026-07-31T14:10:11.005Z" },
+    { url = "https://files.pythonhosted.org/packages/e3/b0/877633772636fb4923521bdacf9831382b24f832b6a9d07479c1324970ff/cricodecs-1.2.0-cp311-cp311-manylinux_2_26_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:af915da1934d95621f63e8d5d6c02b392ea6ddab8a0f54a95ede70a958729b13", size = 2588198, upload-time = "2026-07-31T14:10:12.421Z" },
+    { url = "https://files.pythonhosted.org/packages/63/0a/e025145fb178acb1f840f435f9ee862a79f3e3b8d38bf3aadb2809b42107/cricodecs-1.2.0-cp311-cp311-win_amd64.whl", hash = "sha256:ace3269a6d156fe8737b3e06ad3e80cd8c4899c3bc8df208df6314ceee4346de", size = 2121857, upload-time = "2026-07-31T14:10:13.821Z" },
+    { url = "https://files.pythonhosted.org/packages/1e/6b/32bc7a9bd0f7a0f180992d85ad810f69676bbbe62e360dabc1f38ebd6f98/cricodecs-1.2.0-cp311-cp311-win_arm64.whl", hash = "sha256:63003623565946730e5a084f5571e2480ffe66195955ec4dd0ee210e38b7c007", size = 2081736, upload-time = "2026-07-31T14:10:16.563Z" },
+    { url = "https://files.pythonhosted.org/packages/5d/97/f41a3c61afe3a26d108877cf6436e069e74ac4d7ad6127aab21c47372de6/cricodecs-1.2.0-cp312-cp312-macosx_14_0_arm64.whl", hash = "sha256:2370006b5ac7432acaf9444c7690ce8dab715a0e69c4dfb31b9865e00f45146c", size = 1814262, upload-time = "2026-07-31T14:10:18.12Z" },
+    { url = "https://files.pythonhosted.org/packages/5d/68/01a5ad1e88e43364c8e6aff1e321de948200a4bafbedd35ff0393944910d/cricodecs-1.2.0-cp312-cp312-macosx_14_0_x86_64.whl", hash = "sha256:db645c8b4e0e5622525fc91faa46def1695fe55769aa60472e3975961d0b2ad0", size = 1906880, upload-time = "2026-07-31T14:10:19.425Z" },
+    { url = "https://files.pythonhosted.org/packages/88/1d/42dd1301473ffb0383006022b3d3b676561e3e89c7e33da6e1697b0fd96c/cricodecs-1.2.0-cp312-cp312-manylinux_2_26_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:5fa9fe97e7dd75aa24c8d0fac6b0e2ed4858dcb70da115a3002dc4956fe14ab5", size = 2424786, upload-time = "2026-07-31T14:10:21.718Z" },
+    { url = "https://files.pythonhosted.org/packages/dc/ed/698e3cb74595eb03c9ce76e5af40752bad1598954670ecbac4c8e8700551/cricodecs-1.2.0-cp312-cp312-manylinux_2_26_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:14a5d3f80d1ed40db38272cfe5ea1f9d4e998a038b8f3e930250921377fbb0df", size = 2583468, upload-time = "2026-07-31T14:10:23.507Z" },
+    { url = "https://files.pythonhosted.org/packages/c8/9d/ba8776e6cdf753c88c5e2119a542207d0b62c27a7dcd052569f20cba729e/cricodecs-1.2.0-cp312-cp312-win_amd64.whl", hash = "sha256:ee6cfab8b17fffdb6fc0be73769b00b23ef4e5cf4839e698da564e305927f5f4", size = 2125889, upload-time = "2026-07-31T14:10:25.485Z" },
+    { url = "https://files.pythonhosted.org/packages/90/88/caad72d705cb44dd353d230adde3503f9f365a71ffc7f93e3b26b19ea6ef/cricodecs-1.2.0-cp312-cp312-win_arm64.whl", hash = "sha256:a6b4ac30f9d351db0d09e41582e50c713a0a179c2ad153299436e0e052316596", size = 2084335, upload-time = "2026-07-31T14:10:26.857Z" },
+    { url = "https://files.pythonhosted.org/packages/b1/ac/86f16e30c087aa014971c6ca2dd94fcb32c99d6cfddafff890e05ba45ef2/cricodecs-1.2.0-cp313-cp313-macosx_14_0_arm64.whl", hash = "sha256:015b67b35075869437f3c95f3d28948622bbdd6e9efe9232787008a4a7b3423c", size = 1814426, upload-time = "2026-07-31T14:10:28.447Z" },
+    { url = "https://files.pythonhosted.org/packages/f2/a0/7b6a25d86c0a2f7c20d5e9f7c50ea2520c4db447ad68039d69666a2b1497/cricodecs-1.2.0-cp313-cp313-macosx_14_0_x86_64.whl", hash = "sha256:0e03f1c9024ddd663765e40767dfe5f811fe00207088cb79b214f87fcfa5740b", size = 1906870, upload-time = "2026-07-31T14:10:29.767Z" },
+    { url = "https://files.pythonhosted.org/packages/92/ff/4ef8c8b5affdde401cb475ff97a81e794cef9f6325ab4ec0f7b7fb993d79/cricodecs-1.2.0-cp313-cp313-manylinux_2_26_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:ecad5c1811eb281cf351c50a6f6150a2be1fb9b0fd6ce24e6269bbc65ab867c0", size = 2424773, upload-time = "2026-07-31T14:10:31.175Z" },
+    { url = "https://files.pythonhosted.org/packages/4d/5a/0c7dd9b12e9592178e4640b285b979d7590a4dac5190493f475cce150f09/cricodecs-1.2.0-cp313-cp313-manylinux_2_26_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:931532dc28867d2a6da0b2346f8d48300605d33cc47af6e3783e2133a7e0f734", size = 2583256, upload-time = "2026-07-31T14:10:32.622Z" },
+    { url = "https://files.pythonhosted.org/packages/db/a2/a5a7a6ad8a5dff41af358d11c7fe96a9b96cba6327abf4da27b3c4064d81/cricodecs-1.2.0-cp313-cp313-win_amd64.whl", hash = "sha256:3d98259c42a0884744172f4e8330827b5ef8d390369ad012d9f060bdf228ad1a", size = 2124061, upload-time = "2026-07-31T14:10:34.255Z" },
+    { url = "https://files.pythonhosted.org/packages/1a/67/6c35812d47fd34a1be07635f267225cf6ec103a45efb20f5b2296428c013/cricodecs-1.2.0-cp313-cp313-win_arm64.whl", hash = "sha256:9c87a72111d02360f3702a79f66c3ca8a600072782b25c86f481be27d54e42e7", size = 2083820, upload-time = "2026-07-31T14:10:35.521Z" },
+    { url = "https://files.pythonhosted.org/packages/5e/9b/eca655f9d50b2cfd94c4e572a80a6ce3643eb9488a8aeb4b3ba053fd889f/cricodecs-1.2.0-cp314-cp314-macosx_14_0_arm64.whl", hash = "sha256:c907fabf8d5fb86ce3d9b59066dfbc7ba81513d3a1c340b9ccab5f6fef850840", size = 1814899, upload-time = "2026-07-31T14:10:37.124Z" },
+    { url = "https://files.pythonhosted.org/packages/6a/f0/b060973ee76c2a12527c5a5b7a027515a5294955ef372c8d8bd61eeac793/cricodecs-1.2.0-cp314-cp314-macosx_14_0_x86_64.whl", hash = "sha256:0c652f64ec8875865d4779e41b1417a39e3a5a62a1870c4b8737ebc486ba1abc", size = 1906701, upload-time = "2026-07-31T14:10:38.549Z" },
+    { url = "https://files.pythonhosted.org/packages/e5/c0/e2e84c1a26ec76cf2b455b18fee08eb42dc4e93d7fcbcd5df0b9f7da383a/cricodecs-1.2.0-cp314-cp314-manylinux_2_26_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:a8236ef59fe851f634a6f54cc0c2ec2de8980d49bb75ab2e85386e2c056a1c5f", size = 2425267, upload-time = "2026-07-31T14:10:40.038Z" },
+    { url = "https://files.pythonhosted.org/packages/68/1e/bc28314b594cd7f8c20aaa6b0bdd6727b10a04c4740af4c0139fc4dad3ce/cricodecs-1.2.0-cp314-cp314-manylinux_2_26_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:afbe3c06eb3bf2700ea176e1e4bc0114e7d9bdbdc4ff89f9fa31d4d41ba66743", size = 2583469, upload-time = "2026-07-31T14:10:41.724Z" },
+    { url = "https://files.pythonhosted.org/packages/f1/2b/7c79373b720b16a592c16667dba0bad3ebf9b91a5253563e791081446f75/cricodecs-1.2.0-cp314-cp314-win_amd64.whl", hash = "sha256:d3939e8bf7363c5aed52fe024b917c89d7c1c58f6008836966f3027ddb27ef18", size = 2173730, upload-time = "2026-07-31T14:10:43.315Z" },
+    { url = "https://files.pythonhosted.org/packages/31/3c/171d784cb5e03c46112ed1183c2757608ebbd847b38712df070b5b656dc2/cricodecs-1.2.0-cp314-cp314-win_arm64.whl", hash = "sha256:98e54a57a566b60f23ca617a41f3d5ac96b294d9a23fa50bf17a1370fb13d7a4", size = 2139409, upload-time = "2026-07-31T14:10:44.742Z" },
+]
+
+[[package]]
 name = "etcpak"
 version = "0.9.15"
 source = { registry = "https://pypi.org/simple" }
@@ -1240,6 +1278,7 @@ name = "sekai-modding"
 version = "0.2.0"
 source = { virtual = "." }
 dependencies = [
+    { name = "cricodecs" },
     { name = "fonttools", version = "4.65.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.11'" },
     { name = "fonttools", version = "4.68.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.11'" },
     { name = "numpy", version = "2.2.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.11'" },
@@ -1253,6 +1292,7 @@ dependencies = [
 
 [package.metadata]
 requires-dist = [
+    { name = "cricodecs", specifier = ">=1.2.0" },
     { name = "fonttools" },
     { name = "numpy" },
     { name = "pillow" },

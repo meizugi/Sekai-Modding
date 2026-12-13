@@ -18,7 +18,11 @@ def patch_apk_inplace_stored(apk_path: Path, replacements: Dict[str, bytes]) -> 
         entry_meta: Dict[str, Tuple[int, int]] = {}
         for name, new_data in replacements.items():
             info = zf.getinfo(name)
-            if info.compress_type != zipfile.ZIP_STORED or info.file_size != len(new_data):
+            if (
+                info.compress_type != zipfile.ZIP_STORED
+                or info.file_size != len(new_data)
+                or (info.flag_bits & 0x08)  # data descriptor holds CRC after payload; rebuild instead
+            ):
                 return False
             entry_meta[name] = (info.header_offset, info.file_size)
 

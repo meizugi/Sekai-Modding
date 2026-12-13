@@ -8,6 +8,8 @@ Các mod **patch trực tiếp file `.xapk`** rồi zipalign + ký lại (**ch�
 | `font_patch/` | Font tiếng Việt / Latin (+ tuỳ chọn gộp tốc độ chữ) | [font_patch/README.md](font_patch/README.md) |
 | `judge_change/` | Cửa sổ judgement trong `libil2cpp.so` *(thử nghiệm)* | [judge_change/README.md](judge_change/README.md) |
 | `auto_ap/` | Tự đánh All Perfect có timing jitter + spoof `TapCount` trong `libil2cpp.so` | [auto_ap/README.md](auto_ap/README.md) |
+| `crit_perfect/` | Thêm tầng đánh giá **Critical Perfect** (`JustPerfect` + `JudgeAtlas`) | [crit_perfect/README.md](crit_perfect/README.md) |
+| `uncap_background_brightness/` | Mở khóa độ sáng nền trong Live Settings từ 50% xuống **0%** | [uncap_background_brightness/README.md](uncap_background_brightness/README.md) |
 
 > Mod Asset (font bundle, story, có GUI) nằm ở [`asset_mods/`](../asset_mods/).
 

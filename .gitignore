@@ -29,6 +29,10 @@ asset_mods/font/output/
 asset_mods/story/cache/
 asset_mods/story/work/
 asset_mods/story/output/
+asset_mods/gameplay_texture/cache/
+asset_mods/gameplay_texture/output/
+asset_mods/gameplay_sound_effects/cache/
+asset_mods/gameplay_sound_effects/output/
 
 # Package mods (shared XAPK cache + signer jar, per-mod work/output)
 package_mods/cache/

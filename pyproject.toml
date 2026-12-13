@@ -5,6 +5,7 @@ description = "Modding tools for Project Sekai (no Unity Editor required)"
 requires-python = ">=3.10"
 dependencies = [
     "UnityPy",
+    "cricodecs>=1.2.0",
     "fonttools",
     "numpy",
     "pillow",

@@ -1,6 +1,8 @@
 # Sekai-Modding
 
-Bộ công cụ mod **Project Sekai: Colorful Stage!** (hỗ trợ cả bản **JP** và **EN**): Việt hóa (font, story), đổi tốc độ chạy chữ, thử nghiệm judgement... bằng Python + `uv`. Repo này được test bằng Windows 11
+Bộ công cụ mod **Project Sekai: Colorful Stage!** (hỗ trợ cả bản **JP** và **EN**): Việt hóa (font, story), đổi tốc độ chạy chữ, thử nghiệm judgement... bằng Python + `uv`. Repo này được test bằng Windows 11.
+
+Đã kiểm chứng vẫn hoạt động trên bản cập nhật mới **7.2.0** (JP).
 
 > **Disclaimer:** Mọi hành động can thiệp vào file game đều vi phạm Điều khoản Dịch vụ (TOS) của Sega / Colorful Palette. Hãy cân nhắc và sao lưu file gốc trước khi sử dụng.
 ---
@@ -23,6 +25,8 @@ Người dùng phổ thông chỉ cần **Mod Asset qua GUI**. Mod Package dành
 | :--- | :--- | :--- |
 | **Font** (`asset_mods/font/`) | Gộp font tiếng Việt / Latin với font gốc và đóng gói bundle `font/common` (mã hóa) để chép vào `Android/data` | [asset_mods/font/README.md](asset_mods/font/README.md) |
 | **Story** (`asset_mods/story/`) | Tải bundle Main Story / Event Story, xuất `.txt` để dịch, patch ngược và mã hóa | [asset_mods/story/README.md](asset_mods/story/README.md) |
+| **Gameplay Texture** (`asset_mods/gameplay_texture/`) | Mod texture nốt nhạc (`live/note/custom01`) và hiệu ứng bấm/làn (`effect_asset/live/tap_effect/0`) từ ảnh PNG ngoài hoặc preset | [asset_mods/gameplay_texture/README.md](asset_mods/gameplay_texture/README.md) |
+| **Gameplay Sound Effects** (`asset_mods/gameplay_sound_effects/`) | Mod âm thanh bấm nốt (`live/tap_se/custom01`, CRIWARE ACB/HCA) từ file WAV/MP3/OGG ngoài hoặc preset | [asset_mods/gameplay_sound_effects/README.md](asset_mods/gameplay_sound_effects/README.md) |
 
 ### Mod Package — `package_mods/` (CLI)
 
@@ -32,6 +36,8 @@ Người dùng phổ thông chỉ cần **Mod Asset qua GUI**. Mod Package dành
 | **Font XAPK** (`font_patch/`) | Patch font thẳng vào XAPK | [package_mods/font_patch/README.md](package_mods/font_patch/README.md) |
 | **Judgement** (`judge_change/`) | *Unstable:* patch `libil2cpp.so` để hack judgement (preset `wide`, `scale`) | [package_mods/judge_change/README.md](package_mods/judge_change/README.md) |
 | **Auto-AP** (`auto_ap/`) | Patch `libil2cpp.so` tự đánh All Perfect có timing jitter + spoof `TapCount`, không tốn lượt Auto-Live | [package_mods/auto_ap/README.md](package_mods/auto_ap/README.md) |
+| **Critical Perfect** (`crit_perfect/`) | Thêm cấp đánh giá **Critical Perfect** có cửa sổ chặt hơn Perfect (mặc định ±16.67 ms), giữ nguyên điểm/combo/AP | [package_mods/crit_perfect/README.md](package_mods/crit_perfect/README.md) |
+| **Uncap Brightness** (`uncap_background_brightness/`) | Mở khóa giới hạn dưới của **Độ sáng nền** trong Live Settings từ 50% xuống **0%** (nền đen hoàn toàn) | [package_mods/uncap_background_brightness/README.md](package_mods/uncap_background_brightness/README.md) |
 
 Đến [package_mods/README.md](package_mods/README.md) để tìm hiểu thêm.
 
@@ -54,6 +60,11 @@ uv run asset_mods/story/story_mod.py                   # Mod Story (menu tương
 uv run package_mods/speed_change/speed_change.py 35    # XAPK: chữ chạy 35ms/ký tự
 uv run package_mods/judge_change/judge_change.py       # XAPK: nới cửa sổ judgement (thử nghiệm)
 uv run package_mods/auto_ap/auto_ap.py                 # XAPK: tự đánh Auto-AP có timing jitter
+uv run package_mods/crit_perfect/crit_perfect.py                       # XAPK: thêm Critical Perfect (±16.67ms)
+uv run package_mods/uncap_background_brightness/uncap_background_brightness.py  # XAPK: mở khóa độ sáng nền về 0%
+uv run asset_mods/gameplay_texture/gameplay_texture.py --export tex    # Asset: xuất PNG mẫu nốt & hiệu ứng để chỉnh sửa
+uv run asset_mods/gameplay_sound_effects/gameplay_sfx.py --export sfx  # Asset: xuất WAV mẫu âm thanh bấm nốt để chỉnh sửa
+uv run python -m unittest discover -s tests -v         # Chạy bộ kiểm thử invariant & property tests
 ```
 
 ## Lưu ý thêm
