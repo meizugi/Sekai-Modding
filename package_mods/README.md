@@ -1,54 +1,69 @@
-# Mod Package — `package_mods/`
+# Package Mods (`package_mods/`)
 
-Các mod **patch trực tiếp file `.xapk`** rồi zipalign + ký lại (**chỉ CLI**). Cài bằng **SAI (Split APKs Installer)** hoặc XAPK Installer, không cần `Android/data`, Shizuku hay Root.
+Các script patch trực tiếp file `.xapk` (`libil2cpp.so` hoặc Unity asset bên trong) rồi zipalign và ký lại bằng `uber-apk-signer`. Chỉ chạy qua CLI, không cần truy cập `Android/data` hay Root.
 
-| Mod | Mô tả | Hướng dẫn |
+Tất cả các package mod bên dưới đã được kiểm chứng hoạt động trên bản JP **7.2.0** (`versionCode 300133`).
+
+| Mod | Mô tả | Tài liệu |
 | :--- | :--- | :--- |
-| `speed_change/` | Tốc độ chạy chữ hội thoại (`TalkWindow`) | [speed_change/README.md](speed_change/README.md) |
-| `font_patch/` | Font tiếng Việt / Latin (+ tuỳ chọn gộp tốc độ chữ) | [font_patch/README.md](font_patch/README.md) |
-| `judge_change/` | Cửa sổ judgement trong `libil2cpp.so` *(thử nghiệm)* | [judge_change/README.md](judge_change/README.md) |
-| `auto_ap/` | Tự đánh All Perfect có timing jitter + spoof `TapCount` trong `libil2cpp.so` | [auto_ap/README.md](auto_ap/README.md) |
-| `crit_perfect/` | Thêm tầng đánh giá **Critical Perfect** (`JustPerfect`, tùy chọn `JudgeAtlas` và `--crit-se`) | [crit_perfect/README.md](crit_perfect/README.md) |
-| `judge_visibility/` | Ẩn chữ judgement bất kỳ (`--hide`) và bật/tắt `FAST`/`LATE` cho từng cấp judgement (`--fast-late` / `--show-fast-late` / `--hide-fast-late`) | [judge_visibility/README.md](judge_visibility/README.md) |
-| `uncap_background_brightness/` | Mở khóa độ sáng nền trong Live Settings từ 50% xuống **0%** | [uncap_background_brightness/README.md](uncap_background_brightness/README.md) |
-
-> Mod Asset (font bundle, story, có GUI) nằm ở [`asset_mods/`](../asset_mods/).
+| `speed_change/` | Đổi tốc độ chạy chữ hội thoại (`TalkWindow`) | [README](speed_change/README.md) |
+| `font_patch/` | Nhúng font tiếng Việt/Latin thẳng vào `.xapk` | [README](font_patch/README.md) |
+| `judge_change/` | Đổi cửa sổ judgement (`wide` / `scale`) trong `libil2cpp.so` | [README](judge_change/README.md) |
+| `auto_ap/` | Tự đánh All Perfect có timing jitter + spoof `TapCount` | [README](auto_ap/README.md) |
+| `crit_perfect/` | Kích hoạt tầng `JustPerfect` (Critical Perfect), tùy chọn vẽ `JudgeAtlas` và SE riêng (`--crit-se`) | [README](crit_perfect/README.md) |
+| `judge_visibility/` | Ẩn chữ judgement bất kỳ và cấu hình bitmask `FAST`/`LATE` cho từng cấp judgement | [README](judge_visibility/README.md) |
+| `uncap_background_brightness/` | Mở khóa thanh Độ sáng nền trong Live Settings từ 50% xuống 0% | [README](uncap_background_brightness/README.md) |
 
 ## Yêu cầu
 
 1. Đã cài `uv` (xem [README gốc](../README.md)).
-2. **Java (JRE/JDK 8+)** để ký APK bằng `uber-apk-signer`:
+2. Java (JRE/JDK 8+) để ký APK:
    ```powershell
    winget install EclipseAdoptium.Temurin.21.JRE
    ```
-3. ~1 GB trống ổ đĩa.
+3. Khoảng 1 GB trống ổ đĩa cho bước giải nén và đóng gói `.xapk`.
 
-## Cách chạy chung
+## Tham số chung
 
-Mọi mod dùng chung bộ tham số CLI sau:
+Mọi script trong `package_mods/` dùng chung bộ tham số từ `pkgcore/xapk.py`:
 
-| Tham số | Công dụng |
+| Tham số | Tác dụng |
 | :--- | :--- |
 | `--region jp\|en` | Server game (mặc định `jp`) |
-| `--input FILE.xapk` | Dùng file `.xapk` có sẵn thay vì tự tải từ APKPure |
-| `--output`, `-o FILE.xapk` | Đường dẫn file xuất ra |
-| `--refresh` | Tải lại XAPK mới nhất khi game cập nhật |
-| `--keep-work` | Giữ thư mục tạm `work/` |
-| `--keystore`, `--ks-alias`, `--ks-pass`, `--ks-key-pass` | Ký bằng keystore riêng thay cho debug keystore |
+| `--input FILE.xapk` | Patch trên file `.xapk` có sẵn thay vì tự tải từ APKPure |
+| `--output`, `-o FILE.xapk` | Đường dẫn file `.xapk` xuất ra |
+| `--refresh` | Tải lại bản `.xapk` mới nhất về `package_mods/cache/` |
+| `--keep-work` | Giữ lại thư mục tạm `work/` sau khi chạy |
+| `--keystore`, `--ks-alias`, `--ks-pass`, `--ks-key-pass` | Ký bằng keystore riêng thay cho `~/.android/debug.keystore` |
 
-- XAPK tải về được cache chung tại `package_mods/cache/`; `uber-apk-signer` tự tải vào `package_mods/tools/`.
-- File kết quả nằm ở `package_mods/<mod>/output/<package>_v<phiên bản>_<mod>_signed.xapk` và ký chung bằng `~/.android/debug.keystore`, nên các bản mod build trên cùng máy có thể cài đè lên nhau.
+- File tải về được cache chung trong `package_mods/cache/`; `uber-apk-signer` tự tải vào `package_mods/tools/`.
+- File kết quả nằm ở `package_mods/<mod>/output/<pkg>_v<ver>_<tag>_signed.xapk`.
+
+## Ghép nhiều package mod cùng lúc
+
+Các mod chỉnh những hàm độc lập trong `libil2cpp.so` (hoặc nhận diện được patch của nhau), nên có thể chạy nối tiếp bằng `--input`:
+
+```powershell
+# Ví dụ: Critical Perfect (±16.67 ms, giữ JudgeAtlas gốc, bật SE riêng) + ẩn chữ Perfect/Critical + nền 0%
+uv run package_mods/crit_perfect/crit_perfect.py --style none --crit-se --no-fast-late-perfect -o step1.xapk
+uv run package_mods/judge_visibility/judge_visibility.py --hide perfect,critical --show-fast-late perfect --input step1.xapk -o step2.xapk
+uv run package_mods/uncap_background_brightness/uncap_background_brightness.py --min 0 --input step2.xapk -o final_signed.xapk
+```
 
 ## Cài lên Android
 
-1. Chép `.xapk` sang máy, cài bằng **SAI** → **Install APKs**.
-2. **Lần đầu** chuyển từ bản gốc sang bản mod: lưu **Transfer ID** trước rồi gỡ bản gốc (khác chữ ký).
-3. **Từ lần sau**: cài đè trực tiếp, không mất dữ liệu.
+1. Chép file `.xapk` vào máy và cài bằng **SAI (Split APKs Installer)** hoặc XAPK Installer. Nếu cắm cáp USB, có thể giải nén 3 file `.apk` trong `.xapk` rồi chạy:
+   ```powershell
+   adb install-multiple -r com.sega.pjsekai.apk config.arm64_v8a.apk UnityDataAssetPack.apk
+   ```
+2. **Lần đầu chuyển từ bản gốc (CH Play/QooApp):** lưu Transfer ID rồi gỡ bản gốc trước vì khác chữ ký.
+3. **Các lần sau:** mọi bản mod build trên cùng máy dùng chung `~/.android/debug.keystore`, nên cài đè trực tiếp không mất dữ liệu.
 
-## Hạn chế
+> **Hạn chế khi ký lại APK:** Google Play Games, thanh toán Google Play và Play Integrity sẽ không hoạt động. Luôn dùng Transfer ID để sao lưu tài khoản.
 
-Bản mod ký lại bằng debug keystore nên **Google Sign-In (Play Games)** và **Google Play Billing** không hoạt động, đồng thời không qua Play Integrity như bản gốc. Luôn dùng **Transfer ID** để giữ tài khoản.
+## Cấu trúc nội bộ (`pkgcore/`)
 
-## Chi tiết kỹ thuật & viết mod mới
-
-Xem trực tiếp mã nguồn trong [`pkgcore/`](pkgcore/) (`xapk.py`, `zipio.py`, `binpatch.py`, `il2cpp.py`) và các script mod (gọn nhất để tham khảo mẫu là [`judge_change/judge_change.py`](judge_change/judge_change.py)).
+- `pkgcore/xapk.py`: tải XAPK, giải nén, gọi patcher, zipalign + ký APK và đóng gói lại.
+- `pkgcore/zipio.py`: ghi lại entry trong APK (hỗ trợ patch tại chỗ cho entry `ZIP_STORED` cùng kích thước như `libil2cpp.so`).
+- `pkgcore/binpatch.py`: áp dụng patch theo chữ ký byte kèm kiểm tra trùng lặp và idempotency.
+- `pkgcore/il2cpp.py`: phân tích ELF64 arm64, tự giải mã `global-metadata.dat` và tra cứu địa chỉ hàm theo tên C#.

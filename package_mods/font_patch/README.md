@@ -1,14 +1,15 @@
-# Font Patch — Mod Package
+# Font Patch (`package_mods/font_patch/`)
 
-Patch font tiếng Việt / Latin trực tiếp vào file `.xapk` (**JP** và **EN**). Yêu cầu chung xem [package_mods/README.md](../README.md).
+Patch font tiếng Việt/Latin trực tiếp vào file `.xapk` (JP và EN), không cần truy cập `Android/data`. Yêu cầu và tham số chung xem tại [package_mods/README.md](../README.md).
 
 ## Chuẩn bị
 
-Tạo sẵn 2 file font đã gộp glyph theo [Bước 1–2 của mod font](../../asset_mods/font/README.md):
+Tạo sẵn 2 file font đã gộp glyph theo Bước 1 và Bước 2 của [asset_mods/font/README.md](../../asset_mods/font/README.md):
+
 - `asset_mods/font/output/FOT-RodinNTLGPro-DB-OnDemand.otf`
 - `asset_mods/font/output/FOT-RodinNTLGPro-EB-OnDemand.otf`
 
-*(Trên Windows, `msdf-atlas-gen` tự tải ở lần chạy đầu vào `asset_mods/font/tools/`.)*
+Trên Windows, `msdf-atlas-gen` tự tải về `asset_mods/font/tools/` ở lần chạy đầu.
 
 ## Cách dùng
 
@@ -28,7 +29,7 @@ uv run package_mods/font_patch/patch_xapk_font.py --input "D:\com.sega.pjsekai.x
 
 ### Tham số riêng
 
-| Tham số | Công dụng |
+| Tham số | Tác dụng |
 | :--- | :--- |
 | `--db` / `--eb` | Đường dẫn 2 file `.otf` đã gộp |
 | `--original` | File `common.bak` (mặc định `asset_mods/font/assets/common.bak`) |
@@ -38,8 +39,6 @@ uv run package_mods/font_patch/patch_xapk_font.py --input "D:\com.sega.pjsekai.x
 | `--point-size`, `--builtin-point-size`, `--padding` | Tham số sinh atlas SDF |
 | `--msdf-bin` | Đường dẫn thủ công tới `msdf-atlas-gen` |
 
-File xuất ra: `package_mods/font_patch/output/<package>_v<phiên bản>_font[_<ms>ms]_signed.xapk` → cài bằng SAI.
+File xuất ra: `package_mods/font_patch/output/<pkg>_v<ver>_font[_<ms>ms]_signed.xapk`.
 
-## Chi tiết kỹ thuật
-
-Xem trực tiếp [`patch_xapk_font.py`](patch_xapk_font.py).
+Chi tiết mã nguồn xem trong [patch_xapk_font.py](patch_xapk_font.py).

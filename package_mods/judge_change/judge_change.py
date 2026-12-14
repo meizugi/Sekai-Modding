@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Project Sekai judgement window patcher (package mod, CLI, experimental).
+"""Project Sekai judgement window patcher (package mod, CLI).
 
 How the game works (reverse engineered from the JP arm64 build):
   * Judgement windows come from the server master table ``ingameJudgeFrames`` and are
@@ -123,7 +123,7 @@ def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         description=(
             "Đổi cửa sổ judgement (Perfect/Great/Good/Bad) bằng cách patch libil2cpp.so trong XAPK.\n"
-            "Thử nghiệm: chỉ dùng trên tài khoản phụ, có rủi ro bị khóa tài khoản nếu dùng ở event/rank/multiplayer."
+            "Lưu ý: chỉ dùng trên tài khoản phụ, có rủi ro bị khóa tài khoản nếu dùng ở event/rank/multiplayer."
         ),
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog=(

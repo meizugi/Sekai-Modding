@@ -1,26 +1,27 @@
-# Mod Ẩn/Hiện Judgement & Fast/Late — `package_mods/judge_visibility/`
+# Judge Visibility (`package_mods/judge_visibility/`)
 
-Tùy chỉnh độc lập hai lớp hiển thị trong lúc chơi Live mà không sửa `JudgeAtlas` gốc hay thay đổi điểm số / combo / HP:
+Tùy chỉnh ẩn/hiện chữ judgement và nhãn `FAST`/`LATE` độc lập cho từng cấp judgement trong `libil2cpp.so`. Không đụng vào `JudgeAtlas`, không đổi cửa sổ timing hay điểm số/combo/HP. Yêu cầu và tham số chung xem tại [package_mods/README.md](../README.md).
 
-1. **Ẩn chữ judgement bất kỳ** (`--hide`): chọn bất kỳ tổ hợp nào trong `miss`, `bad`, `good`, `great`, `perfect`, `critical` (`JustPerfect`), `auto`, hoặc `all`. Patch trực tiếp `Sekai.JudgmentView::Start` thành `null` cho từng cấp đã chọn (khi chạm vẫn xóa ngay chữ judgement cũ trên màn hình).
-2. **Bật / tắt nhãn `FAST` / `LATE` cho từng cấp judgement bất kỳ** (`--fast-late`, `--show-fast-late`, `--hide-fast-late`): thay cổng kiểm tra `Sekai.JudgmentDescriptionView::Excute` bằng bitmask ARM64 3 lệnh chính xác cho mọi tổ hợp con của 7 cấp judgement.
+## Cơ chế
 
-> Lưu ý: trong game gốc, `critical` (`NoteResult.JustPerfect`) có nửa cửa sổ mặc định ±8.33 ms. Nếu muốn chỉnh ngưỡng tách `critical` vs `perfect` (VD ±16.67 ms) hoặc thêm âm thanh riêng cho `critical`, hãy kết hợp với [`crit_perfect/`](../crit_perfect/) qua `--input`.
+1. **Ẩn chữ judgement (`--hide`):** patch `Sekai.JudgmentView::Start` để đăng ký `null` (`mov x2, xzr`) cho các `NoteResult` được chọn. Khi chạm vào cấp judgement bị ẩn, `JudgmentView.Excute` vẫn chạy bình thường nên chữ judgement cũ (VD `GREAT`) bị xóa ngay lập tức thay vì kẹt trên màn hình.
+2. **Bật/tắt `FAST`/`LATE` theo từng cấp (`--fast-late`, `--show-fast-late`, `--hide-fast-late`):** thay cổng kiểm tra khoảng 3 lệnh trong `Sekai.JudgmentDescriptionView::Excute` bằng phép kiểm tra bitmask 3 lệnh (`mov w8, #mask; lsr w8, w8, w20; tbz w8, #0, ret`), hỗ trợ mọi tổ hợp con trong 7 cấp judgement.
 
-## Ví dụ
+Tên judgement hợp lệ: `miss`, `bad`, `good`, `great`, `perfect`, `critical` (`NoteResult.JustPerfect`), `auto`, `all` (và `none` cho `--fast-late`).
+
+> Trong game gốc, `critical` (`JustPerfect`) có nửa cửa sổ ±8.33 ms. Nếu muốn chỉnh ngưỡng tách `critical` vs `perfect` (VD ±16.67 ms) hoặc gán SE riêng cho `critical`, hãy ghép thêm với [`crit_perfect/`](../crit_perfect/) qua `--input`.
+
+## Cách dùng
 
 ```powershell
-# 1. Ẩn chữ PERFECT & CRITICAL, chỉ hiện FAST/LATE trên Perfect thường (và Bad/Good/Great gốc):
+# Ẩn chữ PERFECT và CRITICAL, chỉ hiện FAST/LATE trên Perfect thường (giữ Bad/Good/Great gốc)
 uv run package_mods/judge_visibility/judge_visibility.py --hide perfect,critical --show-fast-late perfect
 
-# 2. Ẩn toàn bộ chữ judgement, chỉ hiện FAST/LATE cho Great & Perfect:
+# Ẩn toàn bộ chữ judgement, chỉ giữ FAST/LATE cho Great và Perfect
 uv run package_mods/judge_visibility/judge_visibility.py --hide all --fast-late great,perfect
 
-# 3. Giữ toàn bộ chữ gốc nhưng chỉ hiện FAST/LATE trên Great (ẩn FAST/LATE trên Good/Bad):
+# Giữ nguyên chữ gốc, tắt FAST/LATE trên Good và Bad (chỉ hiện FAST/LATE cho Great)
 uv run package_mods/judge_visibility/judge_visibility.py --hide-fast-late good,bad
-
-# 4. Kết hợp với crit_perfect (cửa sổ ±16.67 ms + SE riêng, giữ JudgeAtlas gốc) & mở khóa nền 0%:
-uv run package_mods/crit_perfect/crit_perfect.py --style none --crit-se --no-fast-late-perfect -o step1.xapk
-uv run package_mods/judge_visibility/judge_visibility.py --hide perfect,critical --show-fast-late perfect --input step1.xapk -o step2.xapk
-uv run package_mods/uncap_background_brightness/uncap_background_brightness.py --min 0 --input step2.xapk
 ```
+
+File xuất ra: `package_mods/judge_visibility/output/<pkg>_v<ver>_judge_vis_signed.xapk`.

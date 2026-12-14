@@ -1,76 +1,43 @@
-# Mod Story — Sekai-Modding
+# Mod Story (`asset_mods/story/`)
 
-Công cụ tải, trích xuất, dịch và đóng gói lại **Main Story** và **Event Story** cho Project Sekai (bản **JP** và **EN**).
+Tải, trích xuất lời thoại ra `.txt`, dịch và đóng gói lại bundle **Main Story** và **Event Story** cho Project Sekai (JP và EN). Có thể dùng qua GUI (`uv run app.py`) hoặc CLI bên dưới.
 
-> **Lưu ý:** Nếu bạn dịch story sang **tiếng Việt có dấu**, hãy làm theo hướng dẫn [Mod Font](../font/README.md) trước để game hiển thị được đầy đủ dấu tiếng Việt.
+> Nếu dịch sang tiếng Việt có dấu, cài [Mod Font](../font/README.md) (hoặc [Font Patch](../../package_mods/font_patch/README.md)) trước để game hiển thị đủ dấu.
 
----
-
-## Cách dùng qua CLI (Cơ bản)
-
-Mở PowerShell tại thư mục gốc `Sekai-Modding` và chạy:
+## Cách dùng cơ bản (menu tương tác)
 
 ```powershell
 uv run asset_mods/story/story_mod.py
 ```
 
-Làm theo menu hướng dẫn trên màn hình:
+1. Chọn server (`JP` hoặc `EN`).
+2. Chọn `[1] Tải & Extract story ra file .txt để dịch`: chọn Main Story hoặc Event Story (tìm theo tên hoặc ID), rồi chọn chapter (`1`, `1-4`, `1,3` hoặc `all`). Bundle gốc được cache tại `asset_mods/story/cache/`, file `.txt` xuất ra `asset_mods/story/work/<jp|en>/<tên_story>/`.
+3. Mở file `.txt` bằng trình soạn thảo hỗ trợ **UTF-8** và dịch nội dung bên dưới các thẻ `[TALK #...]`, `[TELOP #...]`, `[PLACE #...]`, `[FULLSCREEN #...]`, `[CHOICE #...]`. Giữ nguyên các dòng `# ...` ở đầu file và các dòng thẻ `[...]`.
+4. Chọn `[2] Patch file .txt đã dịch -> bundle mã hóa` rồi chọn thư mục story vừa sửa. File kết quả xuất ra:
+   ```text
+   asset_mods/story/output/<jp|en>/<thư_mục_4_ký_tự>/<tên_file_md5>
+   ```
+   Script sẽ in đường dẫn đích trên Android để bạn chép đè vào `Android/data/<package>/files/data/<thư_mục_4_ký_tự>/` (Main Story luôn nằm ở `a6c5/`, Event Story có thư mục 4 ký tự riêng theo hash tên bundle).
 
-1. **Chọn server:** `JP` (mặc định) hoặc `EN`.
-2. **Chọn `[1] Tải & Extract story ra file .txt để dịch`**:
-   - Chọn **Main Story** (Leo/need, MORE MORE JUMP!, Vivid BAD SQUAD, Wonderlands×Showtime, 25-ji Nightcord de., và 5 nhánh VIRTUAL SINGER theo từng SEKAI) hoặc **Event Story** (tìm theo từ khóa hoặc nhập trực tiếp ID dạng `ID: Tên event`).
-   - Chọn chapter muốn dịch (`1`, `1-4`, `1,3` hoặc `all`).
-   - Script sẽ tự động tải bundle gốc (lưu đệm tại `asset_mods/story/cache/`) và xuất ra file `.txt` trong `asset_mods/story/work/<jp|en>/<tên_story>/`.
-3. **Dịch file `.txt`**:
-   - Mở file `.txt` bằng Notepad / VS Code (đảm bảo lưu ở định dạng **UTF-8**).
-   - **Chỉ sửa nội dung** bên dưới các thẻ `[TALK #...]`, `[TELOP #...]`, `[PLACE #...]`, `[FULLSCREEN #...]`, `[CHOICE #...]`.
-   - **Không sửa/xóa** các dòng `# ...` ở đầu file và các dòng thẻ `[...]` (dùng để định vị chính xác khi ghép ngược vào bundle).
-   - Với `[TALK #...]`: dòng `Speaker: ...` là tên nhân vật (có thể dịch hoặc giữ nguyên), các dòng bên dưới là lời thoại (được phép xuống dòng tự do).
-4. **Chọn `[2] Patch file .txt đã dịch -> bundle mã hóa`**:
-   - Chọn thư mục story bạn vừa dịch (script sẽ tự động nạp lại toàn bộ các chapter `.txt` trong thư mục đó, đóng gói và mã hóa lại).
-   - File kết quả xuất ra tại:
-     ```text
-     asset_mods/story/output/<jp|en>/<thư_mục_4_ký_tự>/<tên_file_md5>
-     ```
-   - Script sẽ in sẵn **đường dẫn chính xác trên Android** để bạn chép vào.
-
----
-
-## Chép vào điện thoại Android
-
-1. Dùng máy tính (USB File Transfer) hoặc ZArchiver + Shizuku (Android 11+) để vào thư mục dữ liệu game:
-   - **Bản JP:** `Android/data/com.sega.pjsekai/files/data/<thư_mục_4_ký_tự>/`
-   - **Bản EN:** `Android/data/com.sega.ColorfulStage.en/files/data/<thư_mục_4_ký_tự>/`
-2. Sao lưu file gốc (nếu đã có), rồi chép đè file kết quả `<tên_file_md5>` từ `asset_mods/story/output/...` vào đúng `<thư_mục_4_ký_tự>/` mà script đã báo.
-   - **Main Story** luôn nằm ở thư mục `a6c5/`.
-   - **Event Story** mỗi event có một thư mục 4 ký tự riêng (script tự tính và tạo sẵn thư mục đúng tên trong `asset_mods/story/output/`).
-3. Mở game và đọc lại tập story đó để kiểm tra.
-
----
-
-## Cách dùng qua CLI (Nâng cao)
+## Cách dùng CLI trực tiếp
 
 ```powershell
-# Xem danh sách Main Story & hash
+# Liệt kê Main Story hoặc tìm Event Story
 uv run asset_mods/story/story_mod.py list --region jp --type main
-
-# Tìm Event Story theo từ khóa (hoặc bỏ --search để liệt kê hết)
 uv run asset_mods/story/story_mod.py list --region jp --type event --search addcolor
 
-# Tải & extract Main Story (key: leo, mmj, vbs, wxs, n25, vs-leo, vs-mmj, vs-vbs, vs-wxs, vs-n25)
+# Trích xuất Main Story (key: leo, mmj, vbs, wxs, n25, vs-leo, vs-mmj, vs-vbs, vs-wxs, vs-n25)
 uv run asset_mods/story/story_mod.py extract --region jp --main leo --chapter 1
 
-# Tải & extract Event Story theo ID (VD: event #210, tập 1 đến 3)
+# Trích xuất Event Story theo ID
 uv run asset_mods/story/story_mod.py extract --region jp --event 210 --chapter 1-3
 
-# Patch 1 file .txt hoặc toàn bộ các tập .txt trong thư mục story
+# Đóng gói lại 1 file .txt hoặc cả thư mục chapter
 uv run asset_mods/story/story_mod.py patch asset_mods/story/work/jp/event_210_event_addcolor_2026/
 
-# Cập nhật danh sách event & version game mới nhất từ GitHub
+# Cập nhật danh sách event & version game mới nhất
 uv run asset_mods/story/story_mod.py refresh --region jp
 ```
-
----
 
 ## Định dạng file `.txt`
 
@@ -89,9 +56,10 @@ Speaker: Ichika
 ……Được rồi, hôm nay cũng cố lên nào.
 ```
 
-Các thẻ được hỗ trợ đầy đủ:
-- `[TALK #n]` — Hội thoại (`TalkData[n]`: `WindowDisplayName` + `Body`)
-- `[TELOP #n]` — Bảng chuyển cảnh / thời gian / địa điểm (`SpecialEffectType = 8`)
-- `[PLACE #n]` — Dòng tên địa điểm (`SpecialEffectType = 18`)
-- `[CHOICE #n]` — Lựa chọn (`SpecialEffectType = 23`)
-- `[FULLSCREEN #n]` — Chữ trắng toàn màn hình (`SpecialEffectType = 24`)
+Các thẻ tương ứng trong `ScenarioData`:
+
+- `[TALK #n]`: hội thoại (`TalkData[n]`: `WindowDisplayName` + `Body`, có thể xuống dòng tự do)
+- `[TELOP #n]`: bảng chuyển cảnh / thời gian / địa điểm (`SpecialEffectType = 8`)
+- `[PLACE #n]`: dòng tên địa điểm (`SpecialEffectType = 18`)
+- `[CHOICE #n]`: lựa chọn (`SpecialEffectType = 23`)
+- `[FULLSCREEN #n]`: chữ trắng toàn màn hình (`SpecialEffectType = 24`)
