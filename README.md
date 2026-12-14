@@ -36,7 +36,8 @@ Người dùng phổ thông chỉ cần **Mod Asset qua GUI**. Mod Package dành
 | **Font XAPK** (`font_patch/`) | Patch font thẳng vào XAPK | [package_mods/font_patch/README.md](package_mods/font_patch/README.md) |
 | **Judgement** (`judge_change/`) | *Unstable:* patch `libil2cpp.so` để hack judgement (preset `wide`, `scale`) | [package_mods/judge_change/README.md](package_mods/judge_change/README.md) |
 | **Auto-AP** (`auto_ap/`) | Patch `libil2cpp.so` tự đánh All Perfect có timing jitter + spoof `TapCount`, không tốn lượt Auto-Live | [package_mods/auto_ap/README.md](package_mods/auto_ap/README.md) |
-| **Critical Perfect** (`crit_perfect/`) | Thêm cấp đánh giá **Critical Perfect** có cửa sổ chặt hơn Perfect (mặc định ±16.67 ms), giữ nguyên điểm/combo/AP | [package_mods/crit_perfect/README.md](package_mods/crit_perfect/README.md) |
+| **Critical Perfect** (`crit_perfect/`) | Thêm cấp đánh giá **Critical Perfect** có cửa sổ chặt hơn Perfect (mặc định ±16.67 ms) + tùy chọn SE riêng (`--crit-se`), giữ nguyên điểm/combo/AP | [package_mods/crit_perfect/README.md](package_mods/crit_perfect/README.md) |
+| **Judge Visibility** (`judge_visibility/`) | Ẩn chữ judgement bất kỳ (`--hide`) và bật/tắt nhãn `FAST`/`LATE` độc lập theo từng cấp judgement (`--fast-late`, `--show-fast-late`, `--hide-fast-late`) | [package_mods/judge_visibility/README.md](package_mods/judge_visibility/README.md) |
 | **Uncap Brightness** (`uncap_background_brightness/`) | Mở khóa giới hạn dưới của **Độ sáng nền** trong Live Settings từ 50% xuống **0%** (nền đen hoàn toàn) | [package_mods/uncap_background_brightness/README.md](package_mods/uncap_background_brightness/README.md) |
 
 Đến [package_mods/README.md](package_mods/README.md) để tìm hiểu thêm.
@@ -61,6 +62,7 @@ uv run package_mods/speed_change/speed_change.py 35    # XAPK: chữ chạy 35ms
 uv run package_mods/judge_change/judge_change.py       # XAPK: nới cửa sổ judgement (thử nghiệm)
 uv run package_mods/auto_ap/auto_ap.py                 # XAPK: tự đánh Auto-AP có timing jitter
 uv run package_mods/crit_perfect/crit_perfect.py                       # XAPK: thêm Critical Perfect (±16.67ms)
+uv run package_mods/judge_visibility/judge_visibility.py --hide perfect,critical --show-fast-late perfect  # XAPK: ẩn chữ & chỉnh FAST/LATE theo cấp judgement
 uv run package_mods/uncap_background_brightness/uncap_background_brightness.py  # XAPK: mở khóa độ sáng nền về 0%
 uv run asset_mods/gameplay_texture/gameplay_texture.py --export tex    # Asset: xuất PNG mẫu nốt & hiệu ứng để chỉnh sửa
 uv run asset_mods/gameplay_sound_effects/gameplay_sfx.py --export sfx  # Asset: xuất WAV mẫu âm thanh bấm nốt để chỉnh sửa

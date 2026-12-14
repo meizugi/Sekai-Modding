@@ -31,6 +31,7 @@ for p in (str(REPO_ROOT), str(PKG_MODS_ROOT)):
 
 from asset_mods.gameplay_sound_effects.gameplay_sfx import (  # noqa: E402
     TARGET_SR,
+    _strip_cue_limit_opcode,
     encode_hca,
     pcm_to_wav_bytes,
     prepare_sfx_pcm,
@@ -50,6 +51,7 @@ from uncap_background_brightness.uncap_background_brightness import (  # noqa: E
     _dec_movz_w,
     _enc_movz_w,
 )
+from judge_visibility import judge_visibility as jv_mod  # noqa: E402
 from asset_mods.story.story_mod import (  # noqa: E402
     EpisodeEntry,
     StoryEntry,
@@ -71,9 +73,16 @@ from crit_perfect.crit_perfect import (  # noqa: E402
     CRIT_ATLAS_X,
     CRIT_ATLAS_Y_UNITY,
     CRIT_SPRITE_PPU,
+    CSEL_X1_X2_X20_NE,
     MAX_CRIT_MS,
     MIN_CRIT_MS,
+    MOV_X2_XZR,
     AtlasQuadSpec,
+    _dec_b,
+    _enc_adrp,
+    _enc_b,
+    _enc_csel_x,
+    _enc_mov_x,
 )
 from pkgcore import binpatch, il2cpp, zipio  # noqa: E402
 
@@ -382,6 +391,66 @@ class TestCritPerfectInvariants(unittest.TestCase):
         # Critical Perfect timing window bounds strictly tighter than stock Perfect (±41.67 ms)
         self.assertGreater(MIN_CRIT_MS, 0.0)
         self.assertLess(MAX_CRIT_MS, 1000.0 / 24.0)
+
+    def test_crit_se_arm64_encoders_roundtrip(self) -> None:
+        self.assertEqual(_enc_mov_x(2, 31), MOV_X2_XZR)
+        self.assertEqual(_enc_csel_x(1, 2, 20, 1), CSEL_X1_X2_X20_NE)
+        # ADRP exact match against verified 7.2.0 instruction at 0x663915c -> 0xbb47000
+        self.assertEqual(_enc_adrp(9, 0x663915C, 0xBB473A0), 0xD002A869)
+        for pc, tgt, link in (
+            (0x66391AC, 0x940A55C, True),
+            (0x66391BC, 0xA1E31B4, True),
+            (0x66391E4, 0x6639104, False),
+        ):
+            insn = _enc_b(pc, tgt, link=link)
+            self.assertEqual(_dec_b(pc, insn), (tgt, link))
+
+    def test_strip_cue_limit_opcode_preserves_remaining_commands(self) -> None:
+        with_limit = bytes.fromhex("004f050002000800" + "00410400000000")
+        without_limit = bytes.fromhex("00410400000000")
+        self.assertEqual(_strip_cue_limit_opcode(with_limit), without_limit)
+        self.assertEqual(_strip_cue_limit_opcode(without_limit), without_limit)
+
+
+class TestJudgeVisibilityInvariants(unittest.TestCase):
+    """Subset parsing, 9-bit NoteResult bitmask bijection, and ARM64 lsrv/tbz encoding invariants."""
+
+    def test_bitmask_roundtrip_all_128_judge_subsets(self) -> None:
+        all_j = jv_mod.ALL_JUDGES
+        for bits in range(1 << len(all_j)):
+            subset = {all_j[i] for i in range(len(all_j)) if (bits >> i) & 1}
+            mask = jv_mod.judges_to_bitmask(subset)
+            self.assertEqual(jv_mod.bitmask_to_judges(mask), subset)
+            # Simulate `lsr w8, w8, w_res; tbz w8, #0` for every NoteResult value 0..8
+            for name, enum_val in jv_mod.JUDGE_ENUM.items():
+                shown = ((mask >> enum_val) & 1) != 0
+                self.assertEqual(shown, name in subset)
+
+    def test_parse_and_resolve_fast_late_combinations(self) -> None:
+        self.assertEqual(jv_mod.parse_judge_list("all"), set(jv_mod.ALL_JUDGES))
+        self.assertEqual(jv_mod.parse_judge_list("none", allow_none=True), set())
+        self.assertEqual(jv_mod.parse_judge_list("perfect,crit,just_perfect"), {"perfect", "critical"})
+        # Stock + perfect (user setup: bad/auto/good/great/perfect)
+        got = jv_mod.resolve_fast_late_judges(fast_late=None, show_fast_late="perfect", hide_fast_late=None)
+        self.assertEqual(got, {"bad", "auto", "good", "great", "perfect"})
+        # Hide bad & good from stock -> only great & auto
+        got2 = jv_mod.resolve_fast_late_judges(fast_late=None, show_fast_late=None, hide_fast_late="bad,good")
+        self.assertEqual(got2, {"auto", "great"})
+        # Explicit --fast-late great,perfect
+        got3 = jv_mod.resolve_fast_late_judges(fast_late="great,perfect", show_fast_late=None, hide_fast_late=None)
+        self.assertEqual(got3, {"great", "perfect"})
+        # Conflicting flags must fail closed
+        with self.assertRaises(ValueError):
+            jv_mod.resolve_fast_late_judges(fast_late="great", show_fast_late="perfect", hide_fast_late=None)
+
+    def test_arm64_lsrv_and_tbz_roundtrip(self) -> None:
+        lsr = jv_mod._enc_lsrv_w(8, 8, 20)
+        self.assertEqual(lsr, 0x1AD42508)
+        self.assertEqual(jv_mod._dec_lsrv_w(lsr), (8, 8, 20))
+        pc = 0x66330FC
+        tgt = 0x66331E8
+        tbz = jv_mod._enc_tbz_w(8, 0, pc, tgt)
+        self.assertEqual(jv_mod._dec_tbz_w(pc, tbz), (8, 0, tgt))
 
 
 class TestStoryModInvariants(unittest.TestCase):

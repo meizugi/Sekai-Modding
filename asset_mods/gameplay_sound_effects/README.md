@@ -24,6 +24,11 @@ uv run asset_mods/gameplay_sound_effects/gameplay_sfx.py --custom-dir my_sfx
 Ngoài thư mục tự chuẩn bị, script cũng hỗ trợ:
 - **Nhập từ URL API gói SFX của máy chủ Sonolus:** `uv run asset_mods/gameplay_sound_effects/gameplay_sfx.py --sonolus-url <URL>`
 - **Bộ âm thanh arcade tổng hợp offline:** `uv run asset_mods/gameplay_sound_effects/gameplay_sfx.py --preset arcade`
+- **Thêm cue multi-track chồng lớp lên cue gốc (`--add-layer`):** giữ nguyên 100% các âm thanh gốc trong `customXX.acb` và chèn thêm một cue mới (mặc định tên `tap1`, chồng lên `se_live_perfect` bằng multi-track gốc của CRIWARE ADX2 — dùng kèm `package_mods/crit_perfect/crit_perfect.py --crit-se`):
+  ```bash
+  uv run asset_mods/gameplay_sound_effects/gameplay_sfx.py --se 1 --add-layer overlay.ogg --layer-peak 0.62
+  ```
+  *(Có thể đổi tên cue bằng `--layer-name <tên>` và đổi cue nền bằng `--layer-base <cue>`, VD `se_live_great` hoặc `se_live_flick`.)*
 
 ---
 

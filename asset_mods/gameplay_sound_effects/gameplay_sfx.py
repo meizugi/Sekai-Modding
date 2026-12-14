@@ -24,6 +24,7 @@ import hashlib
 import io
 import json
 import shutil
+import struct
 import subprocess
 import sys
 import urllib.request
@@ -493,12 +494,221 @@ def patch_acb_bytes(
     return rebuilt, replaced
 
 
+def _utf_read_cell(tbl, row: int, col) -> object:
+    if col.type == cricodecs.utf.ColumnType.VLDATA:
+        return bytes(tbl.data(row, col.name))
+    if col.type == cricodecs.utf.ColumnType.STRING:
+        return tbl.string(row, col.name)
+    return tbl.value(row, col.name)
+
+
+def _utf_append_row_clone(tbl, template_row: int, overrides: Dict[str, object]) -> int:
+    """Append a row cloned from ``template_row`` while preserving constant-storage columns."""
+    cols = list(tbl.columns)
+    tpl_vals = {c.name: _utf_read_cell(tbl, template_row, c) for c in cols}
+    new_row = tbl.row_count
+    tbl.add_row()
+    for c in cols:
+        val = overrides.get(c.name, tpl_vals[c.name])
+        if c.has_row or val != tpl_vals[c.name]:
+            tbl.set(new_row, c.name, val)
+    return new_row
+
+
+def _strip_cue_limit_opcode(seq_cmd: bytes) -> bytes:
+    """Strip leading CRIWARE CueLimit opcode (``0x004f 0x05 <5 bytes>``) so a new cue never collides with CueLimitWorkTable."""
+    if len(seq_cmd) >= 8 and seq_cmd[:3] == b"\x00\x4f\x05":
+        return seq_cmd[8:]
+    return seq_cmd
+
+
+def append_layered_cue_to_acb(
+    acb_bytes: bytes,
+    overlay_audio_bytes: bytes,
+    *,
+    cue_name: str = "tap1",
+    base_cue_name: str = "se_live_perfect",
+    overlay_peak: float = 0.62,
+    trim_silence: bool = True,
+) -> Tuple[bytes, int]:
+    """
+    Append a brand-new multi-track cue ``cue_name`` (default ``"tap1"``) into a stock
+    Project SEKAI ``customXX.acb`` that plays ``base_cue_name`` (``se_live_perfect``) and
+    ``overlay_audio_bytes`` simultaneously via native CRIWARE ADX2 multi-track playback.
+
+    All existing stock cues and waveforms remain 100% untouched (zero re-encoding loss).
+    """
+    pcm = decode_audio_to_float_stereo(overlay_audio_bytes, target_sr=TARGET_SR)
+    pcm = prepare_sfx_pcm(pcm, target_peak=overlay_peak, is_loop=False, sr=TARGET_SR, trim_silence=trim_silence)
+    hca_bytes, num_samples = encode_hca(pcm, is_loop=False, sr=TARGET_SR)
+    overlay_dur_ms = max(1, int(round(num_samples * 1000.0 / TARGET_SR)))
+
+    acb = cricodecs.acb.load(acb_bytes)
+    root_utf = cricodecs.utf.load(acb_bytes)
+    cue_utf = cricodecs.utf.load(root_utf.data(0, "CueTable"))
+    cn_utf = cricodecs.utf.load(root_utf.data(0, "CueNameTable"))
+    seq_utf = cricodecs.utf.load(root_utf.data(0, "SequenceTable"))
+    seqcmd_utf = cricodecs.utf.load(root_utf.data(0, "SeqCommandTable"))
+    trk_utf = cricodecs.utf.load(root_utf.data(0, "TrackTable"))
+    te_utf = cricodecs.utf.load(root_utf.data(0, "TrackEventTable"))
+    sy_utf = cricodecs.utf.load(root_utf.data(0, "SynthTable"))
+    wf_utf = cricodecs.utf.load(root_utf.data(0, "WaveformTable"))
+    awb = cricodecs.awb.load(acb.embedded_awb_bytes())
+
+    cue_name_map = {cn_utf.string(r, "CueName"): cn_utf.value(r, "CueIndex") for r in range(cn_utf.row_count)}
+    if base_cue_name not in cue_name_map:
+        raise RuntimeError(f"ACB thiếu cue gốc '{base_cue_name}'.")
+    if cue_name in cue_name_map:
+        raise RuntimeError(f"ACB đã chứa cue '{cue_name}' (hãy bắt đầu từ bundle gốc chưa patch).")
+
+    base_cue_idx = cue_name_map[base_cue_name]
+    if cue_utf.value(base_cue_idx, "ReferenceType") != 3:
+        raise RuntimeError(f"Cue '{base_cue_name}' không dùng Sequence (ReferenceType != 3).")
+    base_seq_idx = cue_utf.value(base_cue_idx, "ReferenceIndex")
+    base_num_tracks = seq_utf.value(base_seq_idx, "NumTracks")
+    base_track_bytes = bytes(seq_utf.data(base_seq_idx, "TrackIndex"))
+    base_cmd_idx = seq_utf.value(base_seq_idx, "CommandIndex")
+    base_cmd_bytes = bytes(seqcmd_utf.data(base_cmd_idx, "Command"))
+    base_len_ms = cue_utf.value(base_cue_idx, "Length")
+    base_related = cue_utf.value(base_cue_idx, "NumRelatedWaveforms")
+
+    # Find a non-looping waveform row to clone schema/defaults cleanly
+    wf_template_row = next(
+        (r for r in range(wf_utf.row_count) if wf_utf.value(r, "LoopFlag") == 1 and wf_utf.value(r, "ExtensionData") == 65535),
+        0,
+    )
+    new_wave_id = max(wf_utf.value(r, "MemoryAwbId") for r in range(wf_utf.row_count)) + 1
+    awb.add_bytes(hca_bytes, wave_id=new_wave_id)
+
+    new_wf_idx = _utf_append_row_clone(
+        wf_utf,
+        wf_template_row,
+        {
+            "MemoryAwbId": new_wave_id,
+            "EncodeType": 2,
+            "Streaming": 0,
+            "NumChannels": 2,
+            "LoopFlag": 1,
+            "SamplingRate": TARGET_SR,
+            "NumSamples": num_samples,
+            "ExtensionData": 65535,
+        },
+    )
+
+    sy_template_row = next(
+        (r for r in range(sy_utf.row_count) if sy_utf.value(r, "CommandIndex") == 65535),
+        0,
+    )
+    new_sy_idx = sy_utf.row_count
+    _utf_append_row_clone(
+        sy_utf,
+        sy_template_row,
+        {
+            "Type": 0,
+            "CommandIndex": 65535,
+            "ReferenceItems": struct.pack(">HH", 1, new_wf_idx),
+            "ControlWorkArea1": new_sy_idx,
+            "ControlWorkArea2": new_sy_idx,
+        },
+    )
+
+    # TrackEvent: CRIWARE note-on TLV `07d0 04 0002 <synth_idx:u16be>` + end-of-stream TLV `0000 00` (10 bytes total)
+    new_te_idx = _utf_append_row_clone(
+        te_utf,
+        0,
+        {"Command": bytes.fromhex("07d0040002") + struct.pack(">H", new_sy_idx) + b"\x00\x00\x00"},
+    )
+
+    trk_template_row = next(
+        (r for r in range(trk_utf.row_count) if trk_utf.value(r, "CommandIndex") == 65535),
+        0,
+    )
+    new_trk_idx = _utf_append_row_clone(
+        trk_utf,
+        trk_template_row,
+        {"EventIndex": new_te_idx, "CommandIndex": 65535},
+    )
+
+    new_cmd_idx = _utf_append_row_clone(
+        seqcmd_utf,
+        base_cmd_idx,
+        {"Command": _strip_cue_limit_opcode(base_cmd_bytes)},
+    )
+
+    new_seq_idx = seq_utf.row_count
+    _utf_append_row_clone(
+        seq_utf,
+        base_seq_idx,
+        {
+            "NumTracks": base_num_tracks + 1,
+            "TrackIndex": base_track_bytes + struct.pack(">H", new_trk_idx),
+            "CommandIndex": new_cmd_idx,
+            "ControlWorkArea1": new_seq_idx,
+            "ControlWorkArea2": new_seq_idx,
+        },
+    )
+
+    new_cue_id = max(cue_utf.value(r, "CueId") for r in range(cue_utf.row_count)) + 1
+    new_cue_idx = _utf_append_row_clone(
+        cue_utf,
+        base_cue_idx,
+        {
+            "CueId": new_cue_id,
+            "ReferenceType": 3,
+            "ReferenceIndex": new_seq_idx,
+            "Length": max(base_len_ms, overlay_dur_ms),
+            "NumRelatedWaveforms": base_related + 1,
+        },
+    )
+
+    # Maintain strict lexicographical sort order in CueNameTable (CRIWARE binary-searches CueNameTable)
+    entries = sorted(
+        [(cn_utf.string(r, "CueName"), cn_utf.value(r, "CueIndex")) for r in range(cn_utf.row_count)]
+        + [(cue_name, new_cue_idx)],
+        key=lambda item: item[0],
+    )
+    cn_utf.add_row()
+    for r, (nm, cidx) in enumerate(entries):
+        cn_utf.set(r, "CueName", nm)
+        cn_utf.set(r, "CueIndex", cidx)
+
+    for sub_tbl in (cue_utf, cn_utf, seq_utf, seqcmd_utf, trk_utf, te_utf, sy_utf, wf_utf):
+        sub_tbl.set_data_alignment(4)
+
+    awb_bytes = awb.save_bytes()
+    if len(awb_bytes) % 32:
+        awb_bytes += b"\x00" * (32 - (len(awb_bytes) % 32))
+
+    root_utf.set(0, "CueTable", cue_utf.build())
+    root_utf.set(0, "CueNameTable", cn_utf.build())
+    root_utf.set(0, "SequenceTable", seq_utf.build())
+    root_utf.set(0, "SeqCommandTable", seqcmd_utf.build())
+    root_utf.set(0, "TrackTable", trk_utf.build())
+    root_utf.set(0, "TrackEventTable", te_utf.build())
+    root_utf.set(0, "SynthTable", sy_utf.build())
+    root_utf.set(0, "WaveformTable", wf_utf.build())
+    root_utf.set(0, "AwbFile", awb_bytes)
+    root_utf.set_data_alignment(32)
+
+    rebuilt = root_utf.build()
+    verify = cricodecs.acb.load(rebuilt)
+    if verify.waveform_count != acb.waveform_count + 1:
+        raise RuntimeError(
+            f"Kiểm tra ACB sau khi thêm cue '{cue_name}' thất bại (waveforms={verify.waveform_count}, expected={acb.waveform_count + 1})."
+        )
+    return rebuilt, new_cue_id
+
+
 def patch_se_bundle(
     encrypted_bytes: bytes,
     *,
     custom_dir: Optional[Path] = None,
     sfx_pack: Optional[SonolusSfxPack] = None,
     use_preset: bool = False,
+    layer_audio: Optional[bytes] = None,
+    layer_cue_name: str = "tap1",
+    layer_base_cue: str = "se_live_perfect",
+    layer_peak: float = 0.62,
     trim_silence: bool = True,
 ) -> Tuple[bytes, int]:
     """Patch `live/tap_se/customXX` encrypted AssetBundle."""
@@ -517,16 +727,28 @@ def patch_se_bundle(
             if isinstance(ta.m_Script, str)
             else bytes(ta.m_Script)
         )
-        new_acb, count = patch_acb_bytes(
-            orig_acb,
-            custom_dir=custom_dir,
-            sfx_pack=sfx_pack,
-            use_preset=use_preset,
-            trim_silence=trim_silence,
-        )
-        ta.m_Script = new_acb.decode("utf-8", "surrogateescape")
+        cur_acb = orig_acb
+        if custom_dir is not None or sfx_pack is not None or use_preset:
+            cur_acb, count = patch_acb_bytes(
+                cur_acb,
+                custom_dir=custom_dir,
+                sfx_pack=sfx_pack,
+                use_preset=use_preset,
+                trim_silence=trim_silence,
+            )
+            replaced += count
+        if layer_audio is not None:
+            cur_acb, _cue_id = append_layered_cue_to_acb(
+                cur_acb,
+                layer_audio,
+                cue_name=layer_cue_name,
+                base_cue_name=layer_base_cue,
+                overlay_peak=layer_peak,
+                trim_silence=trim_silence,
+            )
+            replaced += 1
+        ta.m_Script = cur_acb.decode("utf-8", "surrogateescape")
         ta.save()
-        replaced = count
         break
 
     if replaced == 0:
@@ -570,6 +792,30 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p.add_argument("--sonolus-url", type=str, default=None, help="URL API JSON của 1 gói SFX trên máy chủ Sonolus.")
     p.add_argument("--preset", choices=("arcade",), default=None, help="Tổng hợp bộ âm thanh arcade offline (NumPy).")
+    p.add_argument(
+        "--add-layer",
+        type=Path,
+        default=None,
+        help="Thêm một cue multi-track mới phát đồng thời cue gốc (--layer-base) + file âm thanh overlay này (mặc định tạo cue 'tap1' dùng với crit_perfect.py --crit-se).",
+    )
+    p.add_argument(
+        "--layer-name",
+        type=str,
+        default="tap1",
+        help="Tên cue multi-track mới cần thêm khi dùng --add-layer (mặc định: tap1).",
+    )
+    p.add_argument(
+        "--layer-base",
+        type=str,
+        default="se_live_perfect",
+        help="Cue gốc dùng làm lớp nền khi tạo cue multi-track (mặc định: se_live_perfect).",
+    )
+    p.add_argument(
+        "--layer-peak",
+        type=float,
+        default=0.62,
+        help="Biên độ đỉnh chuẩn hóa cho lớp âm thanh overlay (mặc định: 0.62).",
+    )
     p.add_argument("--se", type=int, default=1, help="Slot SE trong game (1 = live/tap_se/custom01, 2 = custom02, ...).")
     p.add_argument("--no-trim", action="store_true", help="Không tự cắt khoảng lặng đầu/cuối file âm thanh.")
     p.add_argument("--se-bundle", type=Path, help="File bundle SE gốc có sẵn trên máy (bỏ qua bước tải).")
@@ -592,16 +838,21 @@ def main(argv: Optional[List[str]] = None) -> int:
         print(f"\n[OK] Đã giải nén {n} file WAV ra {args.export}. Thay các file bạn muốn rồi chạy `--custom-dir {args.export}`.")
         return 0
 
-    if args.custom_dir is None and args.sonolus_url is None and args.preset is None:
-        raise SystemExit("Cần chỉ định ít nhất một nguồn: `--custom-dir <thư_mục>`, `--sonolus-url <url>`, hoặc `--preset arcade`.")
+    if args.custom_dir is None and args.sonolus_url is None and args.preset is None and args.add_layer is None:
+        raise SystemExit("Cần chỉ định ít nhất một nguồn: `--custom-dir <thư_mục>`, `--sonolus-url <url>`, `--preset arcade`, hoặc `--add-layer <file>`.")
 
     sfx_pack = SonolusSfxPack.load_url(args.sonolus_url, refresh=args.refresh) if args.sonolus_url else None
+    layer_bytes = args.add_layer.read_bytes() if args.add_layer is not None else None
     print(f"[1/1] Đang mã hóa HCA v3.0 & đóng gói `{bundle_name}`...")
     patched, count = patch_se_bundle(
         src_bundle.read_bytes(),
         custom_dir=args.custom_dir,
         sfx_pack=sfx_pack,
         use_preset=(args.preset == "arcade"),
+        layer_audio=layer_bytes,
+        layer_cue_name=args.layer_name,
+        layer_base_cue=args.layer_base,
+        layer_peak=args.layer_peak,
         trim_silence=not args.no_trim,
     )
 
